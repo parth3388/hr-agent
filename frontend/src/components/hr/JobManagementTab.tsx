@@ -10,10 +10,12 @@ import { useToast } from "@/hooks/use-toast";
 import { Loader2, Plus, Briefcase, Users, TrendingUp, AlertCircle, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { ManualUploadDialog } from "./ManualUploadDialog";
+import { RoundsBuilder, DEFAULT_ROUND_DRAFTS, RoundDraft } from "./RoundsBuilder";
 
 export const JobManagementTab = () => {
   const [jobTitle, setJobTitle] = useState("");
   const [jobDescription, setJobDescription] = useState("");
+  const [rounds, setRounds] = useState<RoundDraft[]>(DEFAULT_ROUND_DRAFTS);
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -24,7 +26,7 @@ export const JobManagementTab = () => {
   });
 
   const createJobMutation = useMutation({
-    mutationFn: () => api.createJob(jobTitle, jobDescription),
+    mutationFn: () => api.createJob(jobTitle, jobDescription, rounds),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
       toast({
@@ -33,6 +35,7 @@ export const JobManagementTab = () => {
       });
       setJobTitle("");
       setJobDescription("");
+      setRounds(DEFAULT_ROUND_DRAFTS);
     },
     onError: () => {
       toast({
@@ -168,6 +171,7 @@ export const JobManagementTab = () => {
                   className="focus:ring-2 focus:ring-primary transition-all"
                 />
               </div>
+              <RoundsBuilder value={rounds} onChange={setRounds} />
               <Button
                 type="submit"
                 className="w-full bg-gradient-to-r from-[hsl(var(--gradient-primary-start))] to-[hsl(var(--gradient-primary-end))] hover:opacity-90 transition-opacity text-white shadow-md hover:shadow-lg"
@@ -213,6 +217,13 @@ export const JobManagementTab = () => {
                         <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
                           {job.description}
                         </p>
+                        <div className="flex flex-wrap gap-1 mt-2">
+                          {(job.rounds || []).map((r: any) => (
+                            <Badge key={r.round_id ?? r.position} variant="secondary" className="text-[10px]">
+                              {r.position}. {r.name}
+                            </Badge>
+                          ))}
+                        </div>
                       </div>
                       <Badge 
                         variant="outline" 

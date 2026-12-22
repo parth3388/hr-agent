@@ -2,6 +2,14 @@
 export const API_BASE_URL: string =
   import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
 
+export type RoundType = "exam" | "technical_interview" | "hr_interview";
+
+export const ROUND_TYPE_LABELS: Record<RoundType, string> = {
+  exam: "Online Exam",
+  technical_interview: "Technical Interview",
+  hr_interview: "HR Interview",
+};
+
 export const api = {
   // === HR Endpoints ===
 
@@ -32,11 +40,19 @@ export const api = {
     return response.json();
   },
 
-  createJob: async (title: string, description: string) => {
+  createJob: async (
+    title: string,
+    description: string,
+    rounds?: { round_type: RoundType; name?: string }[]
+  ) => {
     const response = await fetch(`${API_BASE_URL}/jobs`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title, description_text: description }),
+      body: JSON.stringify({
+        title,
+        description_text: description,
+        ...(rounds ? { rounds } : {}),
+      }),
     });
     if (!response.ok) throw new Error("Failed to create job");
     return response.json();
