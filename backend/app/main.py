@@ -10,7 +10,7 @@ import pytz
 from . import crud, models, schemas
 from .database import SessionLocal, engine, get_db, create_db_and_tables
 from . import chat
-from . import rounds, round_actions
+from . import rounds, round_actions, training
 
 from .agent import app as agent_app
 from .agent import run_approval_workflow
@@ -247,12 +247,74 @@ def final_approvals(db: Session = Depends(get_db)):
     return crud.get_final_approvals(db)
 
 @app.post("/candidates/{candidate_id}/final-decision", response_model=schemas.FinalDecisionOut)
-def final_decision(candidate_id: int, body: schemas.FinalDecisionIn, db: Session = Depends(get_db)):
+def final_decision(
+    candidate_id: int,
+    body: schemas.FinalDecisionIn,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
     try:
         result = rounds.final_decision(db, candidate_id, body.decision, body.notes)
     except rounds.InvalidTransition as exc:
         raise _round_error(exc)
+    if result.candidate.pipeline_status == "selected":
+        # Hired: AI gap analysis builds a training plan that HR must approve.
+        background_tasks.add_task(training.create_plan_task, candidate_id)
     return {"pipeline_status": result.candidate.pipeline_status, "email_sent": result.email_sent}
+
+# ==================
+# Training Plan Endpoints
+# ==================
+def _plan_out(plan: models.TrainingPlan) -> dict:
+    return {
+        "plan_id": plan.plan_id, "candidate_id": plan.candidate_id,
+        "candidate_name": plan.candidate.name, "job_id": plan.job_id, "job_title": plan.job.title,
+        "path": plan.path, "skill_gaps": plan.skill_gaps, "modules": plan.modules,
+        "total_duration_days": plan.total_duration_days, "summary": plan.summary,
+        "status": plan.status, "approved_by": plan.approved_by, "approved_at": plan.approved_at,
+    }
+
+def _get_plan(db: Session, plan_id: int) -> models.TrainingPlan:
+    plan = db.get(models.TrainingPlan, plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="Training plan not found")
+    return plan
+
+def _plan_action(fn, *args) -> dict:
+    try:
+        return _plan_out(fn(*args))
+    except training.InvalidPlanState as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+@app.get("/training-plans", response_model=List[schemas.TrainingPlanOut])
+def list_training_plans(db: Session = Depends(get_db)):
+    plans = db.query(models.TrainingPlan).order_by(models.TrainingPlan.plan_id.desc()).all()
+    return [_plan_out(p) for p in plans]
+
+@app.post("/training-plans/seed-demo", response_model=List[schemas.TrainingPlanOut])
+def seed_training_demo(db: Session = Depends(get_db)):
+    return [_plan_out(p) for p in training.seed_demo(db)]
+
+@app.get("/training-plans/{plan_id}", response_model=schemas.TrainingPlanOut)
+def get_training_plan(plan_id: int, db: Session = Depends(get_db)):
+    return _plan_out(_get_plan(db, plan_id))
+
+@app.put("/training-plans/{plan_id}", response_model=schemas.TrainingPlanOut)
+def edit_training_plan(plan_id: int, body: schemas.TrainingPlanUpdate, db: Session = Depends(get_db)):
+    plan = _get_plan(db, plan_id)
+    return _plan_action(training.update_modules, db, plan, [m.model_dump() for m in body.modules])
+
+@app.post("/training-plans/{plan_id}/switch-general", response_model=schemas.TrainingPlanOut)
+def switch_training_general(plan_id: int, db: Session = Depends(get_db)):
+    return _plan_action(training.switch_to_general, db, _get_plan(db, plan_id))
+
+@app.post("/training-plans/{plan_id}/approve", response_model=schemas.TrainingPlanOut)
+def approve_training_plan(plan_id: int, body: schemas.TrainingApproveIn, db: Session = Depends(get_db)):
+    return _plan_action(training.approve, db, _get_plan(db, plan_id), body.approved_by or "HR")
+
+@app.post("/training-plans/{plan_id}/progress", response_model=schemas.TrainingPlanOut)
+def progress_training_plan(plan_id: int, db: Session = Depends(get_db)):
+    return _plan_action(training.advance, db, _get_plan(db, plan_id))
 
 # ==================
 # Feedback Endpoint

@@ -8,6 +8,7 @@ import { OverviewTab } from '@/components/hr/OverviewTab';
 import { AnalyticsTab } from '@/components/hr/AnalyticsTab'; // <-- 1. IMPORT NEW TAB
 import { RoundDecisionsTab } from '@/components/hr/RoundDecisionsTab';
 import { FinalApprovalsTab } from '@/components/hr/FinalApprovalsTab';
+import { TrainingTab } from '@/components/hr/TrainingTab';
 const HRDashboard = () => {
   const [searchParams] = useSearchParams();
   const currentTab = searchParams.get('tab') || 'overview';
@@ -22,6 +23,8 @@ const HRDashboard = () => {
         return <JobManagementTab />;
       case 'decisions':
         return <RoundDecisionsTab />;
+      case 'training':
+        return <TrainingTab />;
       case 'final':
         return <FinalApprovalsTab />;
       case 'analytics':

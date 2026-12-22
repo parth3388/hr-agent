@@ -19,6 +19,7 @@ There are two dashboards plus a public exam page. Login and roles come from Supa
 - **Pending Approvals**: interview slots proposed by the AI agent (approve books Google Calendar + Meet and emails the candidate) and exam rounds ready to start
 - **Round Decisions**: Pass / Fail for candidates whose round is done (exam answers viewable)
 - **Final Approvals**: Select or Reject candidates who cleared every round
+- **Training**: hired candidates get an AI gap-analysis training plan (personalised or general onboarding). Edit, switch to general, then Approve & Assign; weekly timeline view
 - **Analytics**: pipeline funnel, score distribution, per-job metrics, and a chat box to ask the database questions in plain English
 - Manual resume upload on behalf of a candidate
 
