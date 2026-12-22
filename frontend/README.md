@@ -1,0 +1,118 @@
+# AI Recruiter Platform: Frontend
+
+React + Vite + TypeScript + Tailwind + shadcn/ui
+
+Web app for the Autonomous AI Recruitment Manager. HR teams review AI-scored candidates and approve interviews; candidates apply, track their application, and take the exam.
+
+Backend repo: https://github.com/parv18050212/hr_agent
+
+---
+
+## What it does
+
+There are two dashboards plus a public exam page. Login and roles come from Supabase; all recruiting data comes from the FastAPI backend.
+
+### HR dashboard (`/hr`, role `hr_admin`)
+- **Overview**: pipeline at a glance
+- **Job Management**: create jobs (the backend embeds the description with Gemini)
+- **Job Shortlists**: candidates per job with fit score, detailed AI analysis, HR feedback, and exam results
+- **Pending Approvals**: interviews proposed by the AI agent. Approve books Google Calendar + Meet, generates the exam, and emails the candidate
+- **Analytics**: pipeline funnel, score distribution, per-job metrics, and a chat box to ask the database questions in plain English
+- Manual resume upload on behalf of a candidate
+
+### Candidate portal (`/candidate`, role `candidate`)
+- **Jobs**: browse open roles and apply with a PDF resume
+- **Applications**: own applications with status (pending review, awaiting HR approval, interview scheduled) and the Google Meet link
+
+### Exam page (`/exam/:token`)
+- Public page opened from the link in the candidate's email. Token based, one submission.
+
+## Tech stack
+
+| Layer | Tools |
+|---|---|
+| UI | React 18, TypeScript, Vite, Tailwind CSS, shadcn/ui (Radix) |
+| Data fetching | TanStack Query |
+| Routing | React Router |
+| Charts | Recharts |
+| Auth and roles | Supabase Auth + `user_roles` table |
+
+## Getting started
+
+Requirements: Node 18+ and a running backend (see the backend README).
+
+```bash
+git clone https://github.com/parv18050212/ai-recruiter-app
+cd ai-recruiter-app
+npm install
+cp .env.example .env      # then fill in (see below)
+npm run dev               # http://localhost:8080
+```
+
+### Environment variables (`.env`)
+
+```env
+VITE_SUPABASE_PROJECT_ID="your-project-id"
+VITE_SUPABASE_URL="https://your-project-id.supabase.co"
+VITE_SUPABASE_PUBLISHABLE_KEY="sb_publishable_..."
+
+# optional, defaults to http://127.0.0.1:8000
+VITE_API_BASE_URL="http://127.0.0.1:8000"
+```
+
+Use the **publishable** (anon) key only. Never put a `secret` or `service_role` key in the frontend. `.env` is git-ignored; restart `npm run dev` after changing it.
+
+### Set up Supabase (one time)
+
+1. Create a project at https://supabase.com/dashboard.
+2. **SQL Editor**: run the files in `supabase/migrations/` in date order. They create `profiles`, `user_roles`, the `app_role` enum, and a trigger that stores the role chosen at signup.
+3. **Authentication -> Sign In / Providers -> Email**: for local testing, turn **Confirm email** off so new accounts can log in immediately.
+4. Copy the project URL and publishable key from **Project Settings -> API Keys** into `.env`.
+
+Then open `/signup` and create one `hr_admin` account and one `candidate` account.
+
+### Run with the backend
+
+```bash
+# terminal 1: backend folder
+uvicorn app.main:app --reload       # http://127.0.0.1:8000
+
+# terminal 2: this folder
+npm run dev                         # http://localhost:8080
+```
+
+Set `FRONTEND_URL=http://localhost:8080` in the backend `.env` so exam links in emails point here.
+
+## Try the full flow
+
+1. Log in as HR, create a job in **Job Management**.
+2. Log in as a candidate, apply to it with a PDF resume. Use the same email as the candidate account so it shows under **Applications**.
+3. If the fit score is 0.7 or higher, the AI agent proposes an interview. Log in as HR and open **Pending Approvals**.
+4. Approve. The candidate receives a Calendar invite, Meet link and exam link by email.
+5. The candidate opens the exam link and submits; HR sees the result in the shortlist view.
+
+## API used
+
+The app calls the FastAPI backend at `VITE_API_BASE_URL`: `/jobs`, `/jobs/{id}/candidates`, `/jobs/{id}/shortlist`, `/candidates/{id}/analysis`, `/pending-interviews`, `/pending-interviews/{id}/approve`, `/my-applications/{email}`, `/exam/{token}`, `/hr/candidate-exams/{id}`, `/analytics/dashboard`, `/hr/chat-analytics`. See the backend README for details.
+
+## Scripts
+
+```bash
+npm run dev        # dev server (port 8080)
+npm run build      # production build to dist/
+npm run preview    # serve the production build
+npm run lint
+```
+
+## Deployment
+
+It is a static Vite build: Vercel, Netlify, or any static host. Set the same `VITE_*` variables in the host, and point `VITE_API_BASE_URL` at your deployed backend. In production, set the backend `FRONTEND_URL` to your frontend's URL and restrict CORS on the backend.
+
+## Known limitations
+
+- The backend does not yet verify the Supabase session, so its HR endpoints are open. Add token verification before exposing it publicly.
+- The edge functions in `supabase/functions/` (`get-jobs`, `apply-job`) are not used by the app; jobs and applications go directly to the FastAPI backend.
+
+## License
+
+MIT

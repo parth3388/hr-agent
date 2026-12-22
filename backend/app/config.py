@@ -1,0 +1,16 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import SecretStr
+
+class Settings(BaseSettings):
+    DATABASE_URL: str
+    GOOGLE_API_KEY: SecretStr 
+    OPENAI_API_KEY: SecretStr = SecretStr('')  # no longer used
+    HR_EMAIL: str = 'hr@example.com'
+    FRONTEND_URL: str = 'http://localhost:8080'
+    LANGCHAIN_TRACING_V2: str
+    LANGCHAIN_ENDPOINT: str
+    LANGCHAIN_API_KEY: SecretStr # Switched to Google
+
+    model_config = SettingsConfigDict(env_file=".env")
+
+settings = Settings()

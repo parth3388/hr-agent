@@ -1,0 +1,55 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 1045 >>
+stream
+BT /F1 11 Tf 50 790 Td 14 TL
+(Rahul Sharma) '
+(Backend Engineer | rahul.sharma@example.com | +91 98765 43210 | Bengaluru) '
+() '
+(SUMMARY) '
+(Backend engineer with 4 years of experience building REST APIs in Python, FastAPI and PostgreSQL.) '
+(Built LLM powered features using LangChain, Gemini embeddings and vector similarity search.) '
+() '
+(SKILLS) '
+(Python, FastAPI, SQLAlchemy, PostgreSQL, Docker, AWS EC2, Git, REST API design, LangChain, LangGraph, Pydantic) '
+() '
+(EXPERIENCE) '
+(Backend Engineer, TechNova Pvt Ltd \(2022 - Present\)) '
+(- Designed FastAPI microservices serving 2M requests per day with PostgreSQL and Redis.) '
+(- Built a resume screening service using embeddings and cosine similarity, cutting screening time by 60 percent.) '
+(- Deployed services on AWS EC2 with Docker and CI pipelines.) '
+() '
+(Software Engineer, CodeCraft Labs \(2020 - 2022\)) '
+(- Developed Python APIs and data pipelines, wrote unit tests with pytest.) '
+() '
+(EDUCATION) '
+(B.Tech in Computer Science, VIT Vellore, 2020, CGPA 8.4) '
+() '
+ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000241 00000 n 
+0000001338 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1408
+%%EOF

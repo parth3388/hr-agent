@@ -1,0 +1,129 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Definition of the design system. All colors, gradients, fonts, etc should be defined here. 
+All colors MUST be HSL.
+*/
+
+@layer base {
+  :root {
+    /* Corporate Blue Theme - Light Mode */
+    --background: 220 14% 96%; /* #F4F5F7 - Light Gray */
+    --foreground: 218 54% 20%; /* #172B4D - Charcoal */
+
+    --card: 0 0% 100%; /* #FFFFFF - Pure White */
+    --card-foreground: 218 54% 20%; /* #172B4D - Charcoal */
+
+    --popover: 0 0% 100%; /* #FFFFFF - Pure White */
+    --popover-foreground: 218 54% 20%; /* #172B4D - Charcoal */
+
+    --primary: 227 100% 57%; /* #265DFF - Corporate Blue */
+    --primary-foreground: 0 0% 100%; /* White text on blue */
+
+    --secondary: 220 14% 93%; /* Lighter variant of background */
+    --secondary-foreground: 218 54% 20%; /* #172B4D - Charcoal */
+
+    --muted: 220 14% 93%; /* Lighter variant */
+    --muted-foreground: 218 13% 48%; /* #6B778C - Slate */
+
+    --accent: 227 100% 57%; /* Corporate Blue accent */
+    --accent-foreground: 0 0% 100%; /* White text */
+
+    --destructive: 0 84% 60%; /* Red for errors */
+    --destructive-foreground: 0 0% 100%; /* White text */
+
+    --border: 220 13% 88%; /* Subtle border */
+    --input: 220 13% 88%; /* Input borders */
+    --ring: 227 100% 57%; /* Corporate Blue focus ring */
+
+    --radius: 0.75rem;
+
+    --sidebar-background: 0 0% 100%; /* Pure White */
+    --sidebar-foreground: 218 54% 20%; /* Charcoal */
+    --sidebar-primary: 227 100% 57%; /* Corporate Blue */
+    --sidebar-primary-foreground: 0 0% 100%; /* White */
+    --sidebar-accent: 220 14% 96%; /* Light Gray */
+    --sidebar-accent-foreground: 218 54% 20%; /* Charcoal */
+    --sidebar-border: 220 13% 88%; /* Subtle border */
+    --sidebar-ring: 227 100% 57%; /* Corporate Blue */
+
+    /* Custom tokens */
+    --success: 142 76% 36%; /* Green for success */
+    --success-foreground: 0 0% 100%; /* White text */
+    --warning: 38 92% 50%; /* Orange for warnings */
+    --warning-foreground: 0 0% 100%; /* White text */
+    
+    /* Gradient colors - Corporate Blue Theme */
+    --gradient-primary-start: 227 100% 57%; /* Corporate Blue */
+    --gradient-primary-end: 227 100% 67%; /* Lighter Blue */
+    --gradient-accent-start: 227 100% 50%; /* Deeper Blue */
+    --gradient-accent-end: 227 100% 60%; /* Mid Blue */
+    --gradient-card-start: 0 0% 100%; /* Pure White */
+    --gradient-card-end: 220 14% 98%; /* Very Light Gray */
+  }
+
+  .dark {
+    /* Corporate Blue Theme - Dark Mode */
+    --background: 218 54% 12%; /* Darker charcoal */
+    --foreground: 220 14% 96%; /* Light gray text */
+
+    --card: 218 54% 16%; /* Slightly lighter than background */
+    --card-foreground: 220 14% 96%; /* Light gray text */
+
+    --popover: 218 54% 16%; /* Slightly lighter than background */
+    --popover-foreground: 220 14% 96%; /* Light gray text */
+
+    --primary: 227 100% 57%; /* Corporate Blue - same in dark mode */
+    --primary-foreground: 0 0% 100%; /* White text */
+
+    --secondary: 218 54% 16%; /* Slightly lighter than background */
+    --secondary-foreground: 220 14% 96%; /* Light gray text */
+
+    --muted: 218 54% 16%; /* Slightly lighter than background */
+    --muted-foreground: 218 13% 60%; /* Lighter slate for dark mode */
+
+    --accent: 227 100% 57%; /* Corporate Blue accent */
+    --accent-foreground: 0 0% 100%; /* White text */
+
+    --destructive: 0 63% 45%; /* Darker red for dark mode */
+    --destructive-foreground: 220 14% 96%; /* Light gray text */
+
+    --border: 218 54% 20%; /* Subtle border in dark mode */
+    --input: 218 54% 20%; /* Input borders */
+    --ring: 227 100% 57%; /* Corporate Blue focus ring */
+    
+    --sidebar-background: 218 54% 12%; /* Dark charcoal */
+    --sidebar-foreground: 220 14% 96%; /* Light gray text */
+    --sidebar-primary: 227 100% 57%; /* Corporate Blue */
+    --sidebar-primary-foreground: 0 0% 100%; /* White */
+    --sidebar-accent: 218 54% 16%; /* Slightly lighter */
+    --sidebar-accent-foreground: 220 14% 96%; /* Light gray text */
+    --sidebar-border: 218 54% 20%; /* Subtle border */
+    --sidebar-ring: 227 100% 57%; /* Corporate Blue */
+
+    /* Custom tokens - Dark Mode */
+    --success: 142 76% 40%; /* Slightly lighter green */
+    --success-foreground: 0 0% 100%; /* White text */
+    --warning: 38 92% 55%; /* Slightly lighter orange */
+    --warning-foreground: 0 0% 100%; /* White text */
+    
+    /* Gradient colors - Dark Mode */
+    --gradient-primary-start: 227 100% 57%; /* Corporate Blue */
+    --gradient-primary-end: 227 100% 67%; /* Lighter Blue */
+    --gradient-accent-start: 227 100% 50%; /* Deeper Blue */
+    --gradient-accent-end: 227 100% 60%; /* Mid Blue */
+    --gradient-card-start: 218 54% 18%; /* Slightly lighter than card */
+    --gradient-card-end: 218 54% 16%; /* Card color */
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+  }
+}
