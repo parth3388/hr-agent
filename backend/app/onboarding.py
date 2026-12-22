@@ -131,8 +131,37 @@ def training_summary(db: Session, candidate_id: int):
     if plan is None:
         return None
     done = sorted(set(plan.completed_modules or []))
-    return {"plan_id": plan.plan_id, "status": plan.status, "total": len(plan.modules or []),
-            "done": len(done), "completed_modules": done, "modules": plan.modules or []}
+    modules = [{**m, "done": i in done} for i, m in enumerate(plan.modules or [])]
+    return {"plan_id": plan.plan_id, "status": plan.status, "total": len(modules),
+            "done": len(done), "completed_modules": done, "modules": modules}
+
+
+def toggle_training(db: Session, ob: models.Onboarding, index: int) -> models.Onboarding:
+    """New hire ticks a module; finishing the plan completes the onboarding and tells HR."""
+    from . import training
+
+    if ob.status == "offer_declined":
+        raise InvalidState("The offer was declined")
+    plan = db.query(models.TrainingPlan).filter_by(candidate_id=ob.candidate_id).first()
+    if plan is None:
+        raise InvalidState("The training plan is not ready yet")
+    try:
+        plan = training.toggle_module(db, plan, index)
+    except training.InvalidPlanState as exc:
+        raise InvalidState(str(exc))
+    if plan.status == "completed" and ob.status != "completed":
+        ob.status = "completed"
+        ob.completed_at = datetime.now(timezone.utc)
+        db.commit()
+        cand = ob.candidate
+        automation.send_once(
+            db, f"training_completed:{ob.onboarding_id}", settings.HR_EMAIL,
+            f"Training completed: {cand.name} ({ob.job.title})",
+            f"{cand.name} ({cand.email}) has completed every training module for {ob.job.title}. "
+            f"Onboarding is complete.\n",
+        )
+    db.refresh(ob)
+    return ob
 
 
 # ---- documents ----------------------------------------------------------------

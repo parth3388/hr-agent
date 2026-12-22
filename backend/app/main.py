@@ -437,6 +437,18 @@ def reject_onboarding_document(onboarding_id: int, doc_type: str, body: schemas.
     except _DOC_ERRORS as exc:
         raise _document_error(exc)
 
+@app.post("/onboardings/{onboarding_id}/training/{index}/toggle", response_model=schemas.OnboardingOut)
+def toggle_training_module(onboarding_id: int, index: int, db: Session = Depends(get_db),
+                           user: CurrentUser = Depends(auth.get_current_user)):
+    """New hire (or HR) ticks or unticks one module of the approved training plan."""
+    ob = _own_onboarding(db, onboarding_id, user)
+    try:
+        return onboarding.to_out(db, onboarding.toggle_training(db, ob, index))
+    except onboarding.InvalidState as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except training.ModuleNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
 @app.get("/onboardings", response_model=List[schemas.OnboardingOut], dependencies=HR_ONLY)
 def list_onboardings(db: Session = Depends(get_db)):
     obs = db.query(models.Onboarding).order_by(models.Onboarding.onboarding_id.desc()).all()
