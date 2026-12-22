@@ -265,6 +265,10 @@ def submit_candidate_exam(db: Session, token: str, answers: Dict) -> Optional[mo
         db_exam.answers = answers
         db_exam.status = 'completed'
         db_exam.submitted_at = func.now()
+        if db_exam.candidate_round_id:
+            candidate_round = db.get(models.CandidateRound, db_exam.candidate_round_id)
+            if candidate_round and candidate_round.status == "scheduled":
+                candidate_round.status = "awaiting_decision"
         db.commit()
         db.refresh(db_exam)
         return db_exam

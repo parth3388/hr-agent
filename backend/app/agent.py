@@ -244,6 +244,40 @@ graph.add_conditional_edges(
 graph.add_edge("action", "agent")
 app = graph.compile()
 
+def _approve_round_interview(db, interview, candidate) -> None:
+    """Book the Calendar event + Meet link and email the candidate (no exam)."""
+    result_json = CreateCalendarEventTool().invoke({
+        "summary": interview.summary,
+        "start_time": interview.proposed_start_time.isoformat(),
+        "end_time": interview.proposed_end_time.isoformat(),
+        "attendees": [candidate.email, settings.HR_EMAIL],
+    })
+    event = json.loads(result_json)
+    if not isinstance(event, dict) or event.get("error"):
+        raise Exception(f"Calendar event failed: {result_json}")
+    meet_link = event.get("meet_link")
+    when = interview.proposed_start_time.strftime('%A, %B %d, %Y at %I:%M %p %Z')
+    body = (
+        f"Hi {candidate.name},\n\n"
+        f"Your {interview.summary.split(' with ')[0]} is confirmed.\n\n"
+        f"Date & Time: {when}\n"
+        f"Google Meet: {meet_link or 'see the calendar invite'}\n\n"
+        f"A Google Calendar invite has also been sent to you. Please accept it.\n\n"
+        f"Best regards,\nThe Hiring Team"
+    )
+    SendGmailTool().invoke({
+        "to": candidate.email,
+        "subject": f"Interview Confirmed: {interview.summary}",
+        "body": body,
+    })
+    real_meet = meet_link if str(meet_link).startswith("http") else None
+    crud.update_interview_status(db, interview.interview_id, "scheduled", meet_link=real_meet)
+    candidate_round = db.get(models.CandidateRound, interview.candidate_round_id)
+    if candidate_round:
+        candidate_round.status = "scheduled"
+        db.commit()
+
+
 def run_approval_workflow(interview_id: int):
     """
     This function is triggered by the HR approval endpoint.
@@ -264,6 +298,12 @@ def run_approval_workflow(interview_id: int):
             return
 
         print(f"Scheduling interview for {candidate.email}...")
+
+        # --- Round-based interview: calendar + email only (the exam is its own round) ---
+        if interview.candidate_round_id is not None:
+            _approve_round_interview(db, interview, candidate)
+            return
+
 
         # 2. Call the CreateCalendarEventTool
         calendar_tool = CreateCalendarEventTool()
