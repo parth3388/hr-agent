@@ -62,8 +62,9 @@ Tests: `test_pass_percent_validation` (0 and 101 → 422, default 60 returned), 
 - Endpoints: candidate `GET /my-onboarding` (by login email; list), `POST /onboardings/{id}/accept {joining_date}`, `POST /onboardings/{id}/decline {reason?}`, `PUT /onboardings/{id}/details`; HR `GET /onboardings`, `GET /onboardings/{id}`. Accept/decline email HR via `automation.send_once`.
 - `OnboardingOut` includes candidate name/email, job title, status, joining date, details, documents list, training summary (`total`, `done`, plan status).
 - Selection email mentions the portal link `{FRONTEND_URL}/candidate` and the New Hire tab.
+- **Joining details per job (user request):** `Job.onboarding_location`, `reporting_time` (text, e.g. `10:00 AM`), `contact_name`, `contact_email`, `contact_phone` — all optional, accepted by `POST /jobs` (`JobCreate`) and returned by `Job`. `onboarding.joining_details_text(job) -> str` renders them ("Training location / Reporting time / Whom to meet") and is included in the selection email, the offer-accepted confirmation to the new hire (with the joining date) and the Day 1 welcome email. Missing fields are left out; if all are missing the text says HR will share the details.
 
-Tests: `test_select_creates_onboarding`, `test_accept_sets_joining_date_and_emails_hr`, `test_joining_date_rules` (today, 91 days → 422), `test_decline`, `test_other_candidate_gets_403`, `test_details_update`.
+Tests: `test_job_joining_details_round_trip`, `test_selection_email_contains_joining_details`, `test_select_creates_onboarding`, `test_accept_sets_joining_date_and_emails_hr`, `test_joining_date_rules` (today, 91 days → 422), `test_decline`, `test_other_candidate_gets_403`, `test_details_update`.
 
 - [ ] Write tests → fail → implement → suite green → commit.
 
@@ -101,7 +102,7 @@ Tests: `test_tick_requires_approved_plan`, `test_tick_bad_index`, `test_all_tick
 **Interfaces:**
 - `automation.send_once(db, key, to, subject, body) -> bool` (True if sent now; False if already sent or the send failed; logs only on success).
 - `automation.run_all(db, now: datetime)` runs: `exam_reminders`, `offer_reminders`, `document_reminders`, `joining_day`, `hr_digest` — each a function `(db, now)`.
-- `automation.joining_day` creates the Calendar event via `CreateCalendarEventTool` (monkeypatched in tests), sends the welcome email, moves an approved plan to `in_progress`, sets `joined`.
+- `automation.joining_day` creates the Calendar event (at the job's `reporting_time` if it parses as a time, else 10:00 IST; location = `onboarding_location`) via `CreateCalendarEventTool` (monkeypatched in tests), sends the welcome email, moves an approved plan to `in_progress`, sets `joined`.
 - `automation.start_scheduler()` / `stop_scheduler()`; job every 15 minutes calling `run_all(SessionLocal(), now_ist)`.
 - Screened-out applicants get the not-selected email via `send_once(key=f"screened_out:{candidate_id}")` as a background task after upload.
 
@@ -114,6 +115,7 @@ Tests: `test_send_once_is_idempotent_and_retries_failures`, `test_exam_reminder_
 **Files:** modify `frontend/src/components/hr/RoundsBuilder.tsx`, `RoundDecisionsTab.tsx`, `lib/api.ts`, `components/AppSidebar.tsx`, `pages/HRDashboard.tsx`; create `components/hr/OnboardingTab.tsx`.
 
 **Interfaces:**
+- Job form gets a "Joining & training details" section: location, reporting time, contact name, contact email, contact phone (sent with `createJob`).
 - `RoundDraft` gains `pass_percent: number` (input 1-100, default 60), sent with `createJob`; job list badges show `name (60%)`.
 - Round Decisions: interview rows have a score input (0-100) + notes + **Submit score** (`api.scoreRound`), showing the pass % and the resulting pass/fail toast; exam rows with `ai_status = failed` show **Retry scoring** (`api.rescoreRound`) and the fallback Pass/Fail; `pending` rows show "Scoring…".
 - Onboarding tab (`?tab=onboarding`, sidebar "Onboarding"): table (name, job, status badge, joining date, documents x/4, training done/total); detail dialog with details, documents (View opens the file through `authFetch` as a blob URL, Approve, Reject with reason), training progress list.

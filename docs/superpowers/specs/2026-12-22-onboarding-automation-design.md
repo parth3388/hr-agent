@@ -42,6 +42,10 @@ Document storage:
 - **Fallback:** if AI scoring fails, the exam round stays in Round Decisions marked "AI scoring failed" with a **Retry scoring** button and the old Pass/Fail buttons, so a candidate is never stuck.
 - Round Decisions therefore lists only interview rounds waiting for a score and exam rounds whose scoring failed.
 
+## Joining details (user request)
+
+HR enters per job: training location, reporting time, and whom to meet (name, email, phone). The selection email, the offer-accepted confirmation (with the chosen joining date) and the Day 1 welcome email include them automatically. The Day 1 calendar invite uses the reporting time and location when given.
+
 ## The flow
 
 1. HR clicks **Select** (unchanged). Automatically:
