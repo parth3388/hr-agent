@@ -24,8 +24,7 @@ There are two dashboards plus a public exam page. Login and roles come from Supa
 - Manual resume upload on behalf of a candidate
 
 ### Sign-up and roles
-- Anyone can sign up, always as a **candidate**. They get a verification code by email (Supabase custom SMTP) and enter it on `/verify-email`.
-- HR accounts are promoted in the Supabase SQL editor: `UPDATE public.user_roles SET role = 'hr_admin' WHERE user_id = (SELECT id FROM auth.users WHERE email = '...');`
+- Anyone can sign up as a **candidate** or **HR administrator**. They get a verification code by email (Supabase custom SMTP) and enter it on `/verify-email`.
 - Every API call sends the Supabase login token; the backend checks it and the role.
 
 ### Candidate portal (`/candidate`, role `candidate`)
