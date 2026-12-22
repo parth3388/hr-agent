@@ -1,4 +1,5 @@
 from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Form, BackgroundTasks
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from pydantic import EmailStr
 import pypdf
@@ -376,6 +377,65 @@ def update_onboarding_details(onboarding_id: int, body: schemas.OnboardingDetail
                               user: CurrentUser = Depends(auth.get_current_user)):
     ob = _own_onboarding(db, onboarding_id, user)
     return _onboarding_action(onboarding.update_details, db, ob, body.model_dump(exclude_unset=True))
+
+def _document_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, onboarding.InvalidState):
+        return HTTPException(status_code=409, detail=str(exc))
+    if isinstance(exc, onboarding.DocumentTooLarge):
+        return HTTPException(status_code=413, detail=str(exc))
+    if isinstance(exc, onboarding.DocumentNotFound):
+        return HTTPException(status_code=404, detail=str(exc))
+    return HTTPException(status_code=400, detail=str(exc))
+
+_DOC_ERRORS = (onboarding.InvalidState, onboarding.BadDocument, onboarding.DocumentTooLarge,
+               onboarding.DocumentNotFound)
+
+@app.post("/onboardings/{onboarding_id}/documents", response_model=schemas.OnboardingOut)
+async def upload_onboarding_document(
+    onboarding_id: int,
+    doc_type: str = Form(...),
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(auth.get_current_user),
+):
+    """New hire uploads one document (PDF/JPG/PNG, max 5 MB); a re-upload replaces it."""
+    ob = _own_onboarding(db, onboarding_id, user)
+    data = await file.read(onboarding.MAX_DOC_BYTES + 1)
+    try:
+        onboarding.save_document(db, ob, doc_type, file.filename, data)
+    except _DOC_ERRORS as exc:
+        raise _document_error(exc)
+    return onboarding.to_out(db, ob)
+
+@app.get("/onboardings/{onboarding_id}/documents/{doc_type}")
+def download_onboarding_document(onboarding_id: int, doc_type: str, db: Session = Depends(get_db),
+                                 user: CurrentUser = Depends(auth.get_current_user)):
+    ob = _own_onboarding(db, onboarding_id, user)
+    try:
+        doc = onboarding.get_document(db, ob, doc_type)
+    except _DOC_ERRORS as exc:
+        raise _document_error(exc)
+    return FileResponse(onboarding.document_path(doc), media_type=doc.content_type, filename=doc.filename,
+                        content_disposition_type="inline", headers={"X-Content-Type-Options": "nosniff"})
+
+@app.post("/onboardings/{onboarding_id}/documents/{doc_type}/approve", response_model=schemas.OnboardingOut,
+          dependencies=HR_ONLY)
+def approve_onboarding_document(onboarding_id: int, doc_type: str, db: Session = Depends(get_db)):
+    ob = _onboarding_or_404(db, onboarding_id)
+    try:
+        return onboarding.to_out(db, onboarding.approve_document(db, ob, doc_type))
+    except _DOC_ERRORS as exc:
+        raise _document_error(exc)
+
+@app.post("/onboardings/{onboarding_id}/documents/{doc_type}/reject", response_model=schemas.OnboardingOut,
+          dependencies=HR_ONLY)
+def reject_onboarding_document(onboarding_id: int, doc_type: str, body: schemas.RejectDocumentIn,
+                               db: Session = Depends(get_db)):
+    ob = _onboarding_or_404(db, onboarding_id)
+    try:
+        return onboarding.to_out(db, onboarding.reject_document(db, ob, doc_type, body.reason))
+    except _DOC_ERRORS as exc:
+        raise _document_error(exc)
 
 @app.get("/onboardings", response_model=List[schemas.OnboardingOut], dependencies=HR_ONLY)
 def list_onboardings(db: Session = Depends(get_db)):

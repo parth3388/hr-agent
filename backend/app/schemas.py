@@ -368,6 +368,14 @@ class OnboardingDetailsIn(BaseModel):
     emergency_name: Optional[str] = Field(None, max_length=255)
     emergency_phone: Optional[str] = Field(None, max_length=50)
 
+class RejectDocumentIn(BaseModel):
+    reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def _strip(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
 class OnboardingDocumentOut(BaseModel):
     document_id: int
     doc_type: str

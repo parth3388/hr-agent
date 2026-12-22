@@ -1,6 +1,6 @@
 from sqlalchemy import (
     Column, Integer, String, Text, DateTime, Date,
-    ForeignKey, JSON, Numeric, Float, func
+    ForeignKey, JSON, Numeric, Float, UniqueConstraint, func
 )
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import relationship
@@ -226,6 +226,25 @@ class Onboarding(Base):
 
     candidate = relationship("Candidate")
     job = relationship("Job")
+
+
+DOC_TYPES = ("id_proof", "address_proof", "education_certificate", "pan_card")
+
+
+class OnboardingDocument(Base):
+    """The current file for one required document of a new hire (a re-upload replaces it)."""
+    __tablename__ = "onboarding_documents"
+    __table_args__ = (UniqueConstraint("onboarding_id", "doc_type", name="uq_onboarding_doc_type"),)
+    document_id = Column(Integer, primary_key=True)
+    onboarding_id = Column(Integer, ForeignKey("onboardings.onboarding_id"), nullable=False, index=True)
+    doc_type = Column(String(40), nullable=False)
+    filename = Column(String(255), nullable=False)
+    content_type = Column(String(100), nullable=False)
+    stored_path = Column(String(500), nullable=False)  # relative to settings.UPLOAD_DIR
+    status = Column(String(20), nullable=False, default="uploaded")  # uploaded | approved | rejected
+    reject_reason = Column(Text)
+    uploaded_at = Column(DateTime(timezone=True), server_default=func.now())
+    reviewed_at = Column(DateTime(timezone=True))
 
 
 class AutomationLog(Base):

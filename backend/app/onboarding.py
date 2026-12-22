@@ -2,7 +2,9 @@
 
 Every email from here goes through automation.send_once, keyed per onboarding.
 """
+import os
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -133,8 +135,147 @@ def training_summary(db: Session, candidate_id: int):
             "done": len(done), "completed_modules": done, "modules": plan.modules or []}
 
 
+# ---- documents ----------------------------------------------------------------
+
+MAX_DOC_BYTES = 5 * 1024 * 1024
+# extension -> (content type, magic bytes the file must start with)
+ALLOWED_FILES = {
+    ".pdf": ("application/pdf", (b"%PDF-",)),
+    ".png": ("image/png", (b"\x89PNG\r\n\x1a\n",)),
+    ".jpg": ("image/jpeg", (b"\xff\xd8\xff",)),
+    ".jpeg": ("image/jpeg", (b"\xff\xd8\xff",)),
+}
+UPLOAD_STATUSES = ("offer_accepted", "documents_verified", "joined", "completed")
+
+
+class BadDocument(ValueError):
+    """Unknown document type or a file that is not a real PDF/JPG/PNG (HTTP 400)."""
+
+
+class DocumentTooLarge(ValueError):
+    """Over MAX_DOC_BYTES (HTTP 413)."""
+
+
+class DocumentNotFound(LookupError):
+    """No upload for this document type (HTTP 404)."""
+
+
+def _doc(db: Session, ob: models.Onboarding, doc_type: str):
+    return db.query(models.OnboardingDocument).filter_by(onboarding_id=ob.onboarding_id, doc_type=doc_type).first()
+
+
+def document_path(doc: models.OnboardingDocument) -> Path:
+    return Path(settings.UPLOAD_DIR) / doc.stored_path
+
+
+def _clean_filename(name) -> str:
+    base = os.path.basename((name or "").replace("\\", "/")).strip()
+    return (base or "document")[:200]
+
+
+def save_document(db: Session, ob: models.Onboarding, doc_type: str, filename, data: bytes):
+    """Store (or replace) one document. Checks run before anything is written."""
+    if ob.status not in UPLOAD_STATUSES:
+        raise InvalidState("Accept the offer before uploading documents")
+    if doc_type not in models.DOC_TYPES:
+        raise BadDocument(f"Unknown document type '{doc_type}'")
+    if len(data) > MAX_DOC_BYTES:
+        raise DocumentTooLarge("Each document can be at most 5 MB")
+    name = _clean_filename(filename)
+    ext = os.path.splitext(name)[1].lower()
+    if ext not in ALLOWED_FILES:
+        raise BadDocument("Only PDF, JPG and PNG files are accepted")
+    content_type, magics = ALLOWED_FILES[ext]
+    if not data.startswith(magics):
+        raise BadDocument(f"The file is not a valid {ext.lstrip('.').upper()}")
+    doc = _doc(db, ob, doc_type)
+    if doc is not None and doc.status == "approved":
+        raise InvalidState("This document is already approved")
+
+    ext = ".jpg" if ext == ".jpeg" else ext
+    rel = f"{ob.onboarding_id}/{doc_type}{ext}"
+    target = Path(settings.UPLOAD_DIR) / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(target.suffix + ".part")
+    tmp.write_bytes(data)
+    os.replace(tmp, target)
+    if doc is not None and doc.stored_path != rel:
+        try:
+            document_path(doc).unlink()
+        except OSError:
+            pass
+    if doc is None:
+        doc = models.OnboardingDocument(onboarding_id=ob.onboarding_id, doc_type=doc_type)
+        db.add(doc)
+    doc.filename, doc.content_type, doc.stored_path = name, content_type, rel
+    doc.status, doc.reject_reason, doc.reviewed_at = "uploaded", None, None
+    doc.uploaded_at = datetime.now(timezone.utc)
+    db.commit()
+    return doc
+
+
+def get_document(db: Session, ob: models.Onboarding, doc_type: str) -> models.OnboardingDocument:
+    doc = _doc(db, ob, doc_type)
+    if doc is None or not document_path(doc).is_file():
+        raise DocumentNotFound("Document not uploaded")
+    return doc
+
+
+def _reviewable(db: Session, ob: models.Onboarding, doc_type: str) -> models.OnboardingDocument:
+    doc = _doc(db, ob, doc_type)
+    if doc is None:
+        raise DocumentNotFound("Document not uploaded")
+    if doc.status != "uploaded":
+        raise InvalidState(f"This document is already {doc.status}")
+    return doc
+
+
+DOC_LABELS = {"id_proof": "ID proof", "address_proof": "Address proof",
+              "education_certificate": "Education certificate", "pan_card": "PAN card"}
+
+
+def approve_document(db: Session, ob: models.Onboarding, doc_type: str) -> models.Onboarding:
+    doc = _reviewable(db, ob, doc_type)
+    doc.status, doc.reviewed_at = "approved", datetime.now(timezone.utc)
+    db.commit()
+    approved = {d.doc_type for d in db.query(models.OnboardingDocument)
+                .filter_by(onboarding_id=ob.onboarding_id, status="approved")}
+    if approved >= set(models.DOC_TYPES):
+        if ob.status == "offer_accepted":
+            ob.status = "documents_verified"
+            db.commit()
+        cand = ob.candidate
+        automation.send_once(
+            db, f"docs_verified:{ob.onboarding_id}", cand.email,
+            f"Your documents are verified: {ob.job.title}",
+            f"Hi {cand.name},\n\nAll your onboarding documents have been verified. Thank you!\n\n"
+            f"Joining details:\n{joining_details_text(ob.job)}\n\nThe Hiring Team",
+        )
+    db.refresh(ob)
+    return ob
+
+
+def reject_document(db: Session, ob: models.Onboarding, doc_type: str, reason: str) -> models.Onboarding:
+    doc = _reviewable(db, ob, doc_type)
+    doc.status, doc.reject_reason, doc.reviewed_at = "rejected", reason, datetime.now(timezone.utc)
+    db.commit()
+    cand, label = ob.candidate, DOC_LABELS.get(doc_type, doc_type)
+    automation.send_once(  # one email per uploaded file
+        db, f"doc_rejected:{doc.document_id}:{doc.uploaded_at.isoformat()}", cand.email,
+        f"Please upload your {label} again",
+        f"Hi {cand.name},\n\nYour {label} could not be accepted.\nReason: {reason}\n\n"
+        f"Please upload it again in the New Hire tab: {portal_link()}\n\nThe Hiring Team",
+    )
+    db.refresh(ob)
+    return ob
+
+
 def documents_out(db: Session, ob: models.Onboarding) -> list:
-    return []  # documents arrive in the next step
+    docs = (db.query(models.OnboardingDocument).filter_by(onboarding_id=ob.onboarding_id)
+              .order_by(models.OnboardingDocument.document_id).all())
+    return [{"document_id": d.document_id, "doc_type": d.doc_type, "filename": d.filename,
+             "status": d.status, "reject_reason": d.reject_reason, "uploaded_at": d.uploaded_at}
+            for d in docs]
 
 
 def to_out(db: Session, ob: models.Onboarding) -> dict:
