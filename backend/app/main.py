@@ -1,5 +1,6 @@
 from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Form, BackgroundTasks
 from fastapi.responses import FileResponse
+from contextlib import asynccontextmanager
 from sqlalchemy.orm import Session
 from pydantic import EmailStr
 import pypdf
@@ -11,7 +12,7 @@ import pytz
 from . import crud, models, schemas
 from .database import SessionLocal, engine, get_db, create_db_and_tables
 from . import chat
-from . import rounds, round_actions, training, auth, onboarding
+from . import rounds, round_actions, training, auth, onboarding, automation
 from .auth import CurrentUser
 
 HR_ONLY = [Depends(auth.require_hr)]
@@ -22,10 +23,19 @@ from langchain_core.messages import HumanMessage
 
 create_db_and_tables()
 
+@asynccontextmanager
+async def _lifespan(_app):
+    # Reminders, joining-day actions and the HR digest run only where enabled (the server).
+    if _settings.AUTOMATION_ENABLED:
+        automation.start_scheduler()
+    yield
+    automation.stop_scheduler()
+
 app = FastAPI(
     title="AI Recruitment Manager API",
     description="Grand Project: 2-Stage Scoring",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=_lifespan,
 )
 
 # --- ADD CORS MIDDLEWARE ---
@@ -141,7 +151,9 @@ def upload_candidate_resume(
         
     # 5. --- ROUND PIPELINE + DEEP ANALYSIS ---
     first_round = rounds.begin_pipeline(db, db_candidate)
-    if first_round is not None:
+    if first_round is None:
+        background_tasks.add_task(automation.send_screened_out_email, db_candidate.candidate_id)
+    else:
         # Exam rounds wait for HR's "start"; interview rounds ask the agent for a slot now.
         if first_round.job_round.round_type != "exam":
             background_tasks.add_task(round_actions.propose_interview, first_round.candidate_round_id)
@@ -448,6 +460,11 @@ def toggle_training_module(onboarding_id: int, index: int, db: Session = Depends
         raise HTTPException(status_code=409, detail=str(exc))
     except training.ModuleNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+
+@app.post("/automation/run", dependencies=HR_ONLY)
+def run_automation_now(db: Session = Depends(get_db)):
+    """Run reminders, joining-day actions and the digest now (normally every 15 minutes)."""
+    return automation.run_all(db, datetime.now(automation.IST))
 
 @app.get("/onboardings", response_model=List[schemas.OnboardingOut], dependencies=HR_ONLY)
 def list_onboardings(db: Session = Depends(get_db)):

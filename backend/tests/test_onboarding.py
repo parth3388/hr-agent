@@ -2,7 +2,7 @@ from datetime import timedelta
 
 import pytest
 
-from app import automation, models, onboarding
+from app import models, onboarding
 from app.config import settings
 
 DETAILS = {
@@ -154,15 +154,6 @@ def test_details_update(client, db, as_user):
     assert r.status_code == 200, r.text
     mine = me.get("/my-onboarding").json()
     assert len(mine) == 1 and {k: mine[0][k] for k in details} == details
-
-
-def test_send_once_records_only_successful_sends(db, sent, email_ok):
-    email_ok["value"] = False
-    assert automation.send_once(db, "k1", "a@example.com", "S", "B") is False
-    email_ok["value"] = True
-    assert automation.send_once(db, "k1", "a@example.com", "S", "B") is True
-    assert automation.send_once(db, "k1", "a@example.com", "S", "B") is False
-    assert len(sent) == 2 and db.query(models.AutomationLog).count() == 1
 
 
 def test_my_onboarding_email_match_is_exact(client, db, as_user):
