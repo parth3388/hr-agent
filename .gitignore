@@ -28,3 +28,6 @@ Thumbs.db
 
 # Logs
 *.log
+
+# New-hire documents uploaded during local runs
+backend/uploads/

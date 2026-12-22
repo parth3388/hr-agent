@@ -8,34 +8,11 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import { CheckCircle2, Circle, Loader2, PlayCircle, UserCheck } from "lucide-react";
-import {
-  api, DOC_TYPE_LABELS, DOC_TYPES, DocType, Onboarding, ONBOARDING_STATUS_LABELS, OnboardingStatus,
-} from "@/lib/api";
+import { api, DOC_TYPE_LABELS, DOC_TYPES, DocType, Onboarding } from "@/lib/api";
 import { DocumentPreviewDialog } from "@/components/onboarding/DocumentPreviewDialog";
-
-const STATUS_STYLE: Record<OnboardingStatus, string> = {
-  offer_sent: "bg-amber-100 text-amber-800 border-amber-200",
-  offer_accepted: "bg-blue-100 text-blue-800 border-blue-200",
-  offer_declined: "bg-red-100 text-red-800 border-red-200",
-  documents_verified: "bg-indigo-100 text-indigo-800 border-indigo-200",
-  joined: "bg-green-100 text-green-800 border-green-200",
-  completed: "bg-emerald-100 text-emerald-900 border-emerald-200",
-};
-
-const DOC_STATUS_STYLE: Record<string, string> = {
-  uploaded: "bg-amber-100 text-amber-800 border-amber-200",
-  approved: "bg-green-100 text-green-800 border-green-200",
-  rejected: "bg-red-100 text-red-800 border-red-200",
-};
-
-export const StatusBadge = ({ status }: { status: OnboardingStatus }) => (
-  <Badge variant="outline" className={STATUS_STYLE[status]}>{ONBOARDING_STATUS_LABELS[status]}</Badge>
-);
+import { DOC_STATUS_STYLE, formatDate, StatusBadge } from "@/components/onboarding/StatusBadge";
 
 const approvedCount = (ob: Onboarding) => ob.documents.filter((d) => d.status === "approved").length;
-
-const formatDate = (iso: string | null) =>
-  iso ? new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "—";
 
 export const OnboardingTab = () => {
   const { toast } = useToast();

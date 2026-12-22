@@ -3,9 +3,13 @@ services:
     image: ${DOCKERHUB_USERNAME}/hr-backend:${TAG:-latest}
     env_file: .env
     # Google OAuth files live on the server (never in the image). token.json is refreshed in place.
+    environment:
+      - UPLOAD_DIR=/app/uploads
     volumes:
       - ./credentials.json:/app/credentials.json
       - ./token.json:/app/token.json
+      # New-hire documents stay on the server, downloadable only through the logged-in API.
+      - uploads:/app/uploads
     expose:
       - "8000"
     restart: unless-stopped
@@ -37,3 +41,4 @@ services:
 volumes:
   caddy_data:
   caddy_config:
+  uploads:

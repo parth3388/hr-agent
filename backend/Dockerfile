@@ -11,7 +11,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 
 # uid 1000 matches the default "ubuntu" user on EC2, so the mounted token.json stays writable
-RUN useradd --create-home --uid 1000 appuser && chown -R appuser /app
+# /app/uploads holds new-hire documents (a named volume in docker-compose.yml)
+RUN mkdir -p /app/uploads && useradd --create-home --uid 1000 appuser && chown -R appuser /app
 USER appuser
 
 EXPOSE 8000
