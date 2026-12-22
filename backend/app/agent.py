@@ -1,5 +1,5 @@
 import json
-from typing import TypedDict, Annotated, Sequence
+from typing import TypedDict, Annotated, Sequence, Optional
 from datetime import datetime, timezone
 from langchain_core.messages import BaseMessage, HumanMessage, AIMessage, ToolMessage
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
@@ -9,13 +9,14 @@ from langgraph.prebuilt import ToolNode
 from datetime import datetime, timedelta # Make sure timedelta is imported
 from pydantic import BaseModel
 import textwrap
+import pytz
 # Import our tools and database logic
 from .tools.gmail import SendGmailTool
 from .tools.calendar_tool import CreateCalendarEventTool
 from .tools.calendar_search import FindFreeSlotsTool
 from .config import settings
 from .database import SessionLocal
-from . import crud, schemas
+from . import crud, models, schemas
 from .tools.exam_tool import GenerateExamTool  # <-- ADD THIS
 import json # <-- Make sure json is imported
 import secrets # <-- ADD THIS
@@ -37,6 +38,7 @@ class AgentState(TypedDict):
     candidate_name: str
     proposed_start_time: str
     proposed_end_time: str
+    candidate_round_id: Optional[int]
 
 # 3. Define Model and Prompts
 llm = ChatGoogleGenerativeAI(
@@ -138,6 +140,29 @@ def call_tool(state: AgentState):
     print("--- 3a. TOOL NODE: No tool calls found. ---")
     return {}
 
+def build_initial_state(candidate, job, candidate_round_id: Optional[int]) -> dict:
+    """Starting state for the interview-proposal agent (search from 9:30 IST tomorrow)."""
+    hr_tz = pytz.timezone("Asia/Kolkata")
+    tomorrow = datetime.now(hr_tz) + timedelta(days=1)
+    start_search_utc = tomorrow.replace(hour=9, minute=30, second=0, microsecond=0).astimezone(timezone.utc)
+    return {
+        "messages": [
+            HumanMessage(
+                content=f"New high-fit candidate detected: {candidate.name}. "
+                        f"Start the interview proposal workflow. "
+                        f"You must search for a 60-minute slot. "
+                        f"The HR manager is in India (IST / UTC+5:30). "
+                        f"You MUST start your calendar search no earlier than this exact UTC timestamp: {start_search_utc.isoformat()}"
+            )
+        ],
+        "job_id": job.job_id,
+        "candidate_id": candidate.candidate_id,
+        "candidate_name": candidate.name,
+        "candidate_email": candidate.email,
+        "candidate_round_id": candidate_round_id,
+    }
+
+
 def call_create_pending_interview(state: AgentState, args: dict):
     print("--- Calling Custom Node: create_pending_interview ---")
     db = SessionLocal()
@@ -162,10 +187,17 @@ def call_create_pending_interview(state: AgentState, args: dict):
         # --- END FIX ---
 
         # Create the Pydantic schema for CRUD
+        round_id = state.get("candidate_round_id")
+        summary = f"Interview with {state['candidate_name']}"
+        if round_id:
+            candidate_round = db.get(models.CandidateRound, round_id)
+            if candidate_round:
+                summary = f"{candidate_round.job_round.name} with {state['candidate_name']}"
         interview_schema = schemas.PendingInterviewCreate(
             candidate_id=state["candidate_id"],
             job_id=state["job_id"],
-            summary=f"Interview with {state['candidate_name']}",
+            candidate_round_id=round_id,
+            summary=summary,
             proposed_start_time=start_time,
             proposed_end_time=end_time
         )

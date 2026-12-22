@@ -74,6 +74,7 @@ class PendingInterviewBase(BaseModel):
 class PendingInterviewCreate(PendingInterviewBase):
     candidate_id: int
     job_id: int
+    candidate_round_id: Optional[int] = None
 
 class PendingInterview(PendingInterviewBase):
     model_config = ConfigDict(from_attributes=True)
