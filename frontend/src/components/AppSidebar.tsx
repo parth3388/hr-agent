@@ -1,4 +1,4 @@
-import { LayoutDashboard, ClipboardCheck, Users, Briefcase, LogOut, User, BrainCircuit, ListChecks, BadgeCheck, GraduationCap } from 'lucide-react';
+import { LayoutDashboard, ClipboardCheck, Users, Briefcase, LogOut, User, BrainCircuit, ListChecks, BadgeCheck, GraduationCap, UserCheck } from 'lucide-react';
 import { useLocation, Link } from 'react-router-dom';
 import {
   Sidebar,
@@ -22,6 +22,7 @@ const hrMenuItems = [
   { title: 'Round Decisions', url: '/hr?tab=decisions', icon: ListChecks, value: 'decisions' },
   { title: 'Final Approvals', url: '/hr?tab=final', icon: BadgeCheck, value: 'final' },
   { title: 'Training', url: '/hr?tab=training', icon: GraduationCap, value: 'training' },
+  { title: 'Onboarding', url: '/hr?tab=onboarding', icon: UserCheck, value: 'onboarding' },
   { title: 'Job Shortlists', url: '/hr?tab=shortlists', icon: Users, value: 'shortlists' },
   { title: 'Job Management', url: '/hr?tab=management', icon: Briefcase, value: 'management' },
   { title: 'Analytics', url: '/hr?tab=analytics', icon: BrainCircuit, value: 'analytics' },
