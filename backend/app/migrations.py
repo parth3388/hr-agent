@@ -1,0 +1,42 @@
+"""Idempotent schema updates (the project has no migration tool).
+
+`Base.metadata.create_all` creates missing tables but never alters existing ones,
+so new columns are added here with ALTER ... IF NOT EXISTS, then existing data is
+backfilled.
+"""
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from . import models
+
+_ALTERS = [
+    "ALTER TABLE pending_interviews ADD COLUMN IF NOT EXISTS meet_link VARCHAR(500)",
+    "ALTER TABLE pending_interviews ADD COLUMN IF NOT EXISTS candidate_round_id INTEGER "
+    "REFERENCES candidate_rounds(candidate_round_id)",
+    "ALTER TABLE candidate_exams ADD COLUMN IF NOT EXISTS candidate_round_id INTEGER "
+    "REFERENCES candidate_rounds(candidate_round_id)",
+    "ALTER TABLE candidates ADD COLUMN IF NOT EXISTS pipeline_status VARCHAR(30)",
+    "ALTER TABLE candidates ADD COLUMN IF NOT EXISTS final_notes TEXT",
+]
+
+
+def backfill_default_rounds(session: Session) -> None:
+    jobs = (
+        session.query(models.Job)
+        .filter(~models.Job.rounds.any())
+        .all()
+    )
+    for job in jobs:
+        for position, (round_type, name) in enumerate(models.DEFAULT_ROUNDS, start=1):
+            session.add(models.JobRound(job_id=job.job_id, position=position,
+                                        round_type=round_type, name=name))
+    session.commit()
+
+
+def apply_schema_updates(engine) -> None:
+    with engine.begin() as conn:
+        for statement in _ALTERS:
+            conn.execute(text(statement))
+        conn.execute(text("UPDATE candidates SET pipeline_status = 'legacy' WHERE pipeline_status IS NULL"))
+    with Session(engine) as session:
+        backfill_default_rounds(session)

@@ -8,6 +8,13 @@ from sqlalchemy.ext.declarative import declarative_base
 
 Base = declarative_base()
 
+ROUND_TYPES = ("exam", "technical_interview", "hr_interview")
+DEFAULT_ROUNDS = [
+    ("exam", "Online Exam"),
+    ("technical_interview", "Technical Interview"),
+    ("hr_interview", "HR Interview"),
+]
+
 class Job(Base):
     __tablename__ = "jobs"
     
@@ -21,6 +28,8 @@ class Job(Base):
     
     candidates = relationship("Candidate", back_populates="job")
     exams = relationship("Exam", back_populates="job") # <-- THIS IS THE MISSING LINE
+    rounds = relationship("JobRound", back_populates="job", order_by="JobRound.position",
+                          cascade="all, delete-orphan")
 
 class Candidate(Base):
     __tablename__ = "candidates"
@@ -35,6 +44,8 @@ class Candidate(Base):
     fit_score = Column(Numeric(5, 4))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     
+    pipeline_status = Column(String(30), default='screened_out')
+    final_notes = Column(Text)
     deep_analysis_status = Column(String(50), default='pending')
     detailed_score = Column(String(10))
     detailed_validation = Column(Text)
@@ -45,6 +56,8 @@ class Candidate(Base):
     feedback = relationship("Feedback", back_populates="candidate")
     pending_interviews = relationship("PendingInterview", back_populates="candidate")
     candidate_exams = relationship("CandidateExam", back_populates="candidate") # <-- THIS IS THE MISSING LINE
+    rounds = relationship("CandidateRound", back_populates="candidate",
+                          order_by="CandidateRound.candidate_round_id")
 
 class AuditLog(Base):
     __tablename__ = "audit_logs"
@@ -70,6 +83,7 @@ class PendingInterview(Base):
     proposed_end_time = Column(DateTime(timezone=True), nullable=False)
     status = Column(String(50), nullable=False, default='pending') 
     meet_link = Column(String(500))
+    candidate_round_id = Column(Integer, ForeignKey("candidate_rounds.candidate_round_id"), index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     
     candidate = relationship("Candidate", back_populates="pending_interviews")
@@ -109,6 +123,7 @@ class CandidateExam(Base):
     candidate_id = Column(Integer, ForeignKey("candidates.candidate_id"), index=True)
     exam_id = Column(Integer, ForeignKey("exams.exam_id"), index=True)
     
+    candidate_round_id = Column(Integer, ForeignKey("candidate_rounds.candidate_round_id"), index=True)
     access_token = Column(String(255), unique=True, index=True, nullable=False)
     status = Column(String(50), default='pending')
     answers = Column(JSON)
@@ -117,3 +132,31 @@ class CandidateExam(Base):
     
     candidate = relationship("Candidate", back_populates="candidate_exams")
     exam = relationship("Exam", back_populates="candidate_exams") # <-- THIS IS THE FIX
+
+# --- HIRING ROUNDS ---
+
+class JobRound(Base):
+    """One configured hiring round of a job (Final Approval is implicit, never stored)."""
+    __tablename__ = "job_rounds"
+    round_id = Column(Integer, primary_key=True)
+    job_id = Column(Integer, ForeignKey("jobs.job_id"), nullable=False, index=True)
+    position = Column(Integer, nullable=False)
+    round_type = Column(String(30), nullable=False)
+    name = Column(String(255), nullable=False)
+
+    job = relationship("Job", back_populates="rounds")
+
+
+class CandidateRound(Base):
+    """A candidate's progress through one job round."""
+    __tablename__ = "candidate_rounds"
+    candidate_round_id = Column(Integer, primary_key=True)
+    candidate_id = Column(Integer, ForeignKey("candidates.candidate_id"), nullable=False, index=True)
+    round_id = Column(Integer, ForeignKey("job_rounds.round_id"), nullable=False, index=True)
+    status = Column(String(30), nullable=False, default="pending_approval")
+    decision_notes = Column(Text)
+    decided_at = Column(DateTime(timezone=True))
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    candidate = relationship("Candidate", back_populates="rounds")
+    job_round = relationship("JobRound")
