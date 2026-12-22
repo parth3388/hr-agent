@@ -11,6 +11,9 @@ class Settings(BaseSettings):
     # Automatic shortlisting thresholds on the final score (0-100)
     SHORTLIST_MIN_SCORE: float = 70
     HOLD_MIN_SCORE: float = 50
+    # Resume/JD similarity at or below the floor scores 0, at or above the ceiling scores 100
+    RESUME_SIM_FLOOR: float = 0.45
+    RESUME_SIM_CEIL: float = 0.75
     GITHUB_TOKEN: str = ''  # optional; raises the GitHub API limit from 60 to 5000 requests/hour  # reminders, joining day and HR digest every 15 minutes
     UPLOAD_DIR: str = 'uploads'  # new-hire documents (a Docker volume on the server)
     DOMAIN: str = ''

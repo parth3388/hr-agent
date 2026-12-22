@@ -36,8 +36,14 @@ def final_score(resume: float, github) -> float:
 
 
 def resume_score(candidate) -> float:
+    """Resume/JD embedding similarity stretched to 0-100.
+
+    Real similarities only land between ~0.45 (unrelated) and ~0.75 (strong match), so the raw
+    value x 100 would put almost everyone between 50 and 70. The floor maps to 0, the ceiling to 100.
+    """
     fit = float(candidate.fit_score) if candidate.fit_score is not None else 0.0
-    return round(max(0.0, min(1.0, fit)) * 100, 1)
+    floor, ceil = settings.RESUME_SIM_FLOOR, settings.RESUME_SIM_CEIL
+    return round(max(0.0, min(1.0, (fit - floor) / (ceil - floor))) * 100, 1)
 
 
 # ---- finding the GitHub username ------------------------------------------------

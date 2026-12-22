@@ -66,6 +66,26 @@ def test_llm_failure_uses_keyword_fallback(monkeypatch):
     assert 0 < b["jd_relevance"] <= 30
 
 
+def _resume(fit):
+    return shortlisting.resume_score(models.Candidate(fit_score=fit))
+
+
+def test_resume_score_spreads_the_similarity_range_over_0_to_100():
+    # resume/JD cosine similarity only lands between ~0.45 and ~0.75, so it is stretched to 0-100
+    assert _resume(0.45) == 0.0
+    assert _resume(0.60) == 50.0
+    assert _resume(0.75) == 100.0
+    assert _resume(0.30) == 0.0 and _resume(0.95) == 100.0 and _resume(None) == 0.0
+
+
+def test_resume_score_separates_real_applicants():
+    # similarities measured on the live site: accountant 0.516, Java developer 0.624, Python backend devs 0.676-0.704
+    assert shortlisting.decide(_resume(0.516)) == "rejected"
+    assert shortlisting.decide(_resume(0.624)) == "on_hold"
+    assert shortlisting.decide(_resume(0.676)) == "shortlisted"
+    assert shortlisting.decide(_resume(0.704)) == "shortlisted"
+
+
 def test_final_score_and_decision():
     assert shortlisting.final_score(80, 50) == 71.0
     assert shortlisting.final_score(80, None) == 80.0  # no GitHub: no penalty
@@ -100,7 +120,7 @@ def _fit(monkeypatch, x):
 def test_upload_with_github_is_scored_and_saved(client, make_job, upload, monkeypatch):
     job = make_job()
     _github(monkeypatch, STRONG)
-    _fit(monkeypatch, 0.8)
+    _fit(monkeypatch, 0.69)  # 80 on the stretched scale
     cand = upload(job["job_id"])
     assert cand["resume_score"] == 80.0 and cand["github_username"] == "devjane"
     assert cand["github_score"] is not None and cand["github_breakdown"]["jd_relevance"] == 24
@@ -112,7 +132,7 @@ def test_upload_with_github_is_scored_and_saved(client, make_job, upload, monkey
 def test_github_not_found_does_not_penalise(client, make_job, upload, monkeypatch):
     job = make_job()
     _github(monkeypatch, None)
-    _fit(monkeypatch, 0.75)
+    _fit(monkeypatch, 0.675)  # 75 on the stretched scale
     cand = upload(job["job_id"])
     assert cand["github_score"] is None and cand["final_score"] == 75.0
     assert cand["screening_status"] == "shortlisted"
@@ -133,7 +153,7 @@ def test_github_crash_never_breaks_screening(client, make_job, upload, monkeypat
 
 def test_on_hold_band_waits_for_hr_without_email(client, make_job, upload, monkeypatch, sent):
     job = make_job()
-    _fit(monkeypatch, 0.6)
+    _fit(monkeypatch, 0.63)  # 60 on the stretched scale
     cand = upload(job["job_id"])
     assert cand["screening_status"] == "on_hold" and cand["final_score"] == 60.0
     assert client.get("/pending-round-starts").json() == []
