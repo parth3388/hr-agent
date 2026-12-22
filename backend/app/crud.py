@@ -58,6 +58,7 @@ def create_job(db: Session, job: schemas.JobCreate):
             position=position,
             round_type=r.round_type,
             name=(r.name or "").strip() or default_names[r.round_type],
+            pass_percent=r.pass_percent,
         ))
     db.commit()
     db.refresh(db_job)
@@ -266,6 +267,7 @@ def submit_candidate_exam(db: Session, token: str, answers: Dict) -> Optional[mo
         db_exam.status = 'completed'
         db_exam.submitted_at = func.now()
         if db_exam.candidate_round_id:
+            db_exam.ai_status = "pending"  # the AI scores it right after submission
             candidate_round = db.get(models.CandidateRound, db_exam.candidate_round_id)
             if candidate_round and candidate_round.status == "scheduled":
                 candidate_round.status = "awaiting_decision"
@@ -370,6 +372,13 @@ def get_candidate_rounds(db: Session, candidate_id: int) -> List[dict]:
     return [round_to_dict(r) for r in rows]
 
 
+def latest_exam_for_round(db: Session, candidate_round_id: int) -> Optional[models.CandidateExam]:
+    return (db.query(models.CandidateExam)
+              .filter(models.CandidateExam.candidate_round_id == candidate_round_id)
+              .order_by(models.CandidateExam.candidate_exam_id.desc())
+              .first())
+
+
 def get_round_work_items(db: Session, kind: str) -> List[dict]:
     """kind='start': exam rounds HR must start. kind='decision': rounds waiting for Pass/Fail."""
     q = (db.query(models.CandidateRound)
@@ -384,6 +393,7 @@ def get_round_work_items(db: Session, kind: str) -> List[dict]:
     for cr in q.order_by(models.CandidateRound.candidate_round_id).all():
         cand = cr.candidate
         job = db.get(models.Job, cand.job_id)
+        exam = latest_exam_for_round(db, cr.candidate_round_id) if cr.job_round.round_type == "exam" else None
         items.append({
             "candidate_round_id": cr.candidate_round_id,
             "candidate_id": cand.candidate_id,
@@ -393,6 +403,9 @@ def get_round_work_items(db: Session, kind: str) -> List[dict]:
             "round_name": cr.job_round.name,
             "round_type": cr.job_round.round_type,
             "status": cr.status,
+            "pass_percent": cr.job_round.pass_percent,
+            "ai_status": exam.ai_status if exam else None,
+            "ai_score": exam.ai_score if exam else None,
         })
     return items
 

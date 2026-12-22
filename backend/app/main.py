@@ -248,6 +248,39 @@ def decide_candidate_round(
         "email_sent": result.email_sent,
     }
 
+@app.post("/candidate-rounds/{candidate_round_id}/score", response_model=schemas.DecisionOut, dependencies=HR_ONLY)
+def score_candidate_round(
+    candidate_round_id: int,
+    body: schemas.ScoreIn,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    """Interview rounds: HR enters a 0-100 score; the round's pass % decides pass/fail."""
+    try:
+        result = rounds.score_interview(db, candidate_round_id, body.score, body.notes)
+    except (rounds.InvalidTransition, round_actions.ActionFailed) as exc:
+        raise _round_error(exc)
+    next_round = result.next_round
+    if next_round is not None and next_round.job_round.round_type != "exam":
+        background_tasks.add_task(round_actions.propose_interview, next_round.candidate_round_id)
+    return {
+        "candidate_round": crud.round_to_dict(result.candidate_round),
+        "next_round": crud.round_to_dict(next_round) if next_round else None,
+        "pipeline_status": result.pipeline_status,
+        "email_sent": result.email_sent,
+    }
+
+@app.post("/candidate-rounds/{candidate_round_id}/rescore", dependencies=HR_ONLY)
+def rescore_candidate_round(candidate_round_id: int, background_tasks: BackgroundTasks,
+                            db: Session = Depends(get_db)):
+    """Exam rounds whose AI scoring failed: try the AI scoring again."""
+    try:
+        rounds.prepare_rescore(db, candidate_round_id)
+    except rounds.InvalidTransition as exc:
+        raise _round_error(exc)
+    background_tasks.add_task(rounds.auto_score_exam, candidate_round_id)
+    return {"ai_status": "pending"}
+
 @app.get("/candidates/{candidate_id}/rounds", response_model=List[schemas.CandidateRoundOut], dependencies=HR_ONLY)
 def candidate_rounds(candidate_id: int, db: Session = Depends(get_db)):
     return crud.get_candidate_rounds(db, candidate_id)
@@ -405,6 +438,7 @@ def get_exam_for_candidate(token: str, db: Session = Depends(get_db)):
 def submit_exam_answers(
     token: str, 
     answers: schemas.CandidateExamAnswers,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db)
 ):
     """
@@ -414,6 +448,9 @@ def submit_exam_answers(
     
     if not db_exam:
         raise HTTPException(status_code=404, detail="Exam not found or already submitted")
+    if db_exam.candidate_round_id:
+        # AI scores the answers and the round's pass % decides pass/fail
+        background_tasks.add_task(rounds.auto_score_exam, db_exam.candidate_round_id)
         
     return {"message": "Exam submitted successfully!"}
 

@@ -17,6 +17,11 @@ _ALTERS = [
     "REFERENCES candidate_rounds(candidate_round_id)",
     "ALTER TABLE candidates ADD COLUMN IF NOT EXISTS pipeline_status VARCHAR(30)",
     "ALTER TABLE candidates ADD COLUMN IF NOT EXISTS final_notes TEXT",
+    "ALTER TABLE job_rounds ADD COLUMN IF NOT EXISTS pass_percent INTEGER NOT NULL DEFAULT 60",
+    "ALTER TABLE candidate_rounds ADD COLUMN IF NOT EXISTS score INTEGER",
+    "ALTER TABLE candidate_exams ADD COLUMN IF NOT EXISTS ai_score INTEGER",
+    "ALTER TABLE candidate_exams ADD COLUMN IF NOT EXISTS ai_summary TEXT",
+    "ALTER TABLE candidate_exams ADD COLUMN IF NOT EXISTS ai_status VARCHAR(20)",
 ]
 
 

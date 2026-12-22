@@ -14,6 +14,7 @@ RoundType = Literal["exam", "technical_interview", "hr_interview"]
 class RoundIn(BaseModel):
     round_type: RoundType
     name: Optional[str] = None
+    pass_percent: int = Field(60, ge=1, le=100)
 
 class RoundOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -21,6 +22,7 @@ class RoundOut(BaseModel):
     position: int
     round_type: str
     name: str
+    pass_percent: int = 60
 
 class JobCreate(JobBase):
     rounds: Optional[List[RoundIn]] = Field(default=None, min_length=1, max_length=6)
@@ -267,6 +269,13 @@ class RoundWorkItem(BaseModel):
     round_name: str
     round_type: str
     status: str
+    pass_percent: int = 60
+    ai_status: Optional[str] = None
+    ai_score: Optional[int] = None
+
+class ScoreIn(BaseModel):
+    score: int = Field(ge=0, le=100)
+    notes: Optional[str] = None
 
 class FinalDecisionIn(BaseModel):
     decision: Literal["select", "reject"]

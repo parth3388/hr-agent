@@ -132,6 +132,9 @@ class CandidateExam(Base):
     access_token = Column(String(255), unique=True, index=True, nullable=False)
     status = Column(String(50), default='pending')
     answers = Column(JSON)
+    ai_score = Column(Integer)
+    ai_summary = Column(Text)
+    ai_status = Column(String(20))  # pending | scored | failed (None: not scored)
     submitted_at = Column(DateTime(timezone=True))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     
@@ -148,6 +151,7 @@ class JobRound(Base):
     position = Column(Integer, nullable=False)
     round_type = Column(String(30), nullable=False)
     name = Column(String(255), nullable=False)
+    pass_percent = Column(Integer, nullable=False, default=60, server_default="60")
 
     job = relationship("Job", back_populates="rounds")
 
@@ -159,6 +163,7 @@ class CandidateRound(Base):
     candidate_id = Column(Integer, ForeignKey("candidates.candidate_id"), nullable=False, index=True)
     round_id = Column(Integer, ForeignKey("job_rounds.round_id"), nullable=False, index=True)
     status = Column(String(30), nullable=False, default="pending_approval")
+    score = Column(Integer)  # 0-100: AI exam score or HR interview score
     decision_notes = Column(Text)
     decided_at = Column(DateTime(timezone=True))
     created_at = Column(DateTime(timezone=True), server_default=func.now())

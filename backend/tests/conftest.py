@@ -81,6 +81,29 @@ def _stub_training_llm(monkeypatch):
     )
 
 
+@pytest.fixture(autouse=True)
+def _stub_scoring_llm(monkeypatch):
+    """AI exam scoring is 'unavailable' unless a test sets a score with `ai_score`."""
+    from app import scoring
+
+    def unavailable(system, user):
+        raise RuntimeError("scoring disabled in tests")
+
+    monkeypatch.setattr(scoring, "call_llm", unavailable)
+
+
+@pytest.fixture
+def ai_score(monkeypatch):
+    """ai_score(75) makes the AI grade every exam 75/100."""
+    from app import scoring
+
+    def _set(score):
+        monkeypatch.setattr(scoring, "call_llm",
+                            lambda system, user: json.dumps({"score": score, "summary": f"scored {score}"}))
+
+    return _set
+
+
 @pytest.fixture
 def sent():
     """Every email attempted, as (to, subject, body)."""
