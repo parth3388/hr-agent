@@ -298,7 +298,8 @@ def get_pipeline_metrics(db: Session) -> schemas.PipelineMetrics:
     
     screened = db.query(models.Candidate).filter(models.Candidate.fit_score > 0).count()
     shortlisted = db.query(models.Candidate).filter(models.Candidate.fit_score >= 0.7).count()
-    rejected = db.query(models.Candidate).filter(models.Candidate.fit_score < 0.7).count()
+    rejected = db.query(models.Candidate).filter(models.Candidate.pipeline_status == 'rejected').count()
+    offer_sent = db.query(models.Candidate).filter(models.Candidate.pipeline_status == 'selected').count()
     
     interview_pending = db.query(models.PendingInterview).filter(models.PendingInterview.status == 'pending').count()
     interview_scheduled = db.query(models.PendingInterview).filter(models.PendingInterview.status == 'scheduled').count()
@@ -309,7 +310,7 @@ def get_pipeline_metrics(db: Session) -> schemas.PipelineMetrics:
         shortlisted=shortlisted,
         interview_pending=interview_pending,
         interview_scheduled=interview_scheduled,
-        offer_sent=0, # Placeholder
+        offer_sent=offer_sent,
         rejected=rejected
     )
 
