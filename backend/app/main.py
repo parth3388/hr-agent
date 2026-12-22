@@ -10,7 +10,10 @@ import pytz
 from . import crud, models, schemas
 from .database import SessionLocal, engine, get_db, create_db_and_tables
 from . import chat
-from . import rounds, round_actions, training
+from . import rounds, round_actions, training, auth
+from .auth import CurrentUser
+
+HR_ONLY = [Depends(auth.require_hr)]
 
 from .agent import app as agent_app
 from .agent import run_approval_workflow
@@ -35,10 +38,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-def get_current_hr_user():
-    # This is a placeholder. We will replace this with real Supabase auth.
-    print("--- WARNING: Bypassing auth for /hr/chat-analytics ---")
-    return {"user_id": "hr_admin_user", "role": "hr_admin"}
 
 @app.get("/health")
 def health():
@@ -52,7 +51,7 @@ def read_root():
 # Job Endpoints
 # ==================
 
-@app.post("/jobs", response_model=schemas.Job, status_code=201)
+@app.post("/jobs", response_model=schemas.Job, status_code=201, dependencies=HR_ONLY)
 def create_new_job(job: schemas.JobCreate, db: Session = Depends(get_db)):
     return crud.create_job(db=db, job=job)
 
@@ -78,8 +77,10 @@ def upload_candidate_resume(
     name: str = Form(...),
     email: EmailStr = Form(...),
     resume: UploadFile = File(...),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(auth.get_current_user),
 ):
+    auth.require_self_or_hr(user, email)
     # 1. Check job
     db_job = crud.get_job(db, job_id=job_id)
     if db_job is None:
@@ -122,7 +123,7 @@ def upload_candidate_resume(
 
     return db_candidate
 
-@app.get("/jobs/{job_id}/candidates", response_model=List[schemas.Candidate])
+@app.get("/jobs/{job_id}/candidates", response_model=List[schemas.Candidate], dependencies=HR_ONLY)
 def read_job_candidates(job_id: int, db: Session = Depends(get_db)):
     db_job = crud.get_job(db, job_id=job_id)
     if db_job is None:
@@ -131,7 +132,7 @@ def read_job_candidates(job_id: int, db: Session = Depends(get_db)):
     return candidates
 
 # --- NEW ENDPOINT FOR FRONTEND ---
-@app.get("/candidates/{candidate_id}/analysis", response_model=schemas.CandidateAnalysis)
+@app.get("/candidates/{candidate_id}/analysis", response_model=schemas.CandidateAnalysis, dependencies=HR_ONLY)
 def get_candidate_analysis(candidate_id: int, db: Session = Depends(get_db)):
     """
     FOR HR DASHBOARD: Get the detailed Nirmaan.HR analysis for a single candidate.
@@ -150,7 +151,7 @@ def get_candidate_analysis(candidate_id: int, db: Session = Depends(get_db)):
 # ==================
 # Shortlist Endpoint
 # ==================
-@app.get("/jobs/{job_id}/shortlist", response_model=List[schemas.Candidate])
+@app.get("/jobs/{job_id}/shortlist", response_model=List[schemas.Candidate], dependencies=HR_ONLY)
 def get_job_shortlist(job_id: int, min_score: float = 0.7, db: Session = Depends(get_db)):
     db_job = crud.get_job(db, job_id=job_id)
     if db_job is None:
@@ -161,11 +162,11 @@ def get_job_shortlist(job_id: int, min_score: float = 0.7, db: Session = Depends
 # ==================
 # HITL Endpoints
 # ==================
-@app.get("/pending-interviews", response_model=List[schemas.PendingInterview])
+@app.get("/pending-interviews", response_model=List[schemas.PendingInterview], dependencies=HR_ONLY)
 def list_pending_interviews(db: Session = Depends(get_db)):
     return crud.get_pending_interviews(db)
 
-@app.post("/pending-interviews/{interview_id}/approve", response_model=schemas.PendingInterview)
+@app.post("/pending-interviews/{interview_id}/approve", response_model=schemas.PendingInterview, dependencies=HR_ONLY)
 def approve_interview(
     interview_id: int, 
     background_tasks: BackgroundTasks,
@@ -185,13 +186,17 @@ def approve_interview(
 # Candidate Portal Endpoints
 # ==================
 @app.get("/my-applications/{email}", response_model=List[schemas.Application])
-def my_applications(email: str, db: Session = Depends(get_db)):
+def my_applications(email: str, db: Session = Depends(get_db),
+                    user: CurrentUser = Depends(auth.get_current_user)):
     """FOR CANDIDATE PORTAL: all applications (with interview status) for an email."""
+    auth.require_self_or_hr(user, email)
     return crud.get_applications_by_email(db, email)
 
 @app.get("/candidate-status", response_model=List[schemas.Application])
-def candidate_status(email: str, db: Session = Depends(get_db)):
+def candidate_status(email: str, db: Session = Depends(get_db),
+                     user: CurrentUser = Depends(auth.get_current_user)):
     """Same data as /my-applications/{email}, with the email as a query parameter."""
+    auth.require_self_or_hr(user, email)
     return crud.get_applications_by_email(db, email)
 
 # ==================
@@ -204,12 +209,12 @@ def _round_error(exc: Exception) -> HTTPException:
         return HTTPException(status_code=409, detail=str(exc))
     return HTTPException(status_code=502, detail=str(exc))
 
-@app.get("/pending-round-starts", response_model=List[schemas.RoundWorkItem])
+@app.get("/pending-round-starts", response_model=List[schemas.RoundWorkItem], dependencies=HR_ONLY)
 def pending_round_starts(db: Session = Depends(get_db)):
     """Exam rounds waiting for HR to start them."""
     return crud.get_round_work_items(db, "start")
 
-@app.post("/candidate-rounds/{candidate_round_id}/start", response_model=schemas.CandidateRoundOut)
+@app.post("/candidate-rounds/{candidate_round_id}/start", response_model=schemas.CandidateRoundOut, dependencies=HR_ONLY)
 def start_candidate_round(candidate_round_id: int, db: Session = Depends(get_db)):
     try:
         cr = rounds.start_round(db, candidate_round_id)
@@ -217,12 +222,12 @@ def start_candidate_round(candidate_round_id: int, db: Session = Depends(get_db)
         raise _round_error(exc)
     return crud.round_to_dict(cr)
 
-@app.get("/round-decisions", response_model=List[schemas.RoundWorkItem])
+@app.get("/round-decisions", response_model=List[schemas.RoundWorkItem], dependencies=HR_ONLY)
 def round_decisions(db: Session = Depends(get_db)):
     """Rounds waiting for HR's Pass / Fail."""
     return crud.get_round_work_items(db, "decision")
 
-@app.post("/candidate-rounds/{candidate_round_id}/decision", response_model=schemas.DecisionOut)
+@app.post("/candidate-rounds/{candidate_round_id}/decision", response_model=schemas.DecisionOut, dependencies=HR_ONLY)
 def decide_candidate_round(
     candidate_round_id: int,
     body: schemas.DecisionIn,
@@ -243,15 +248,15 @@ def decide_candidate_round(
         "email_sent": result.email_sent,
     }
 
-@app.get("/candidates/{candidate_id}/rounds", response_model=List[schemas.CandidateRoundOut])
+@app.get("/candidates/{candidate_id}/rounds", response_model=List[schemas.CandidateRoundOut], dependencies=HR_ONLY)
 def candidate_rounds(candidate_id: int, db: Session = Depends(get_db)):
     return crud.get_candidate_rounds(db, candidate_id)
 
-@app.get("/final-approvals", response_model=List[schemas.FinalApprovalItem])
+@app.get("/final-approvals", response_model=List[schemas.FinalApprovalItem], dependencies=HR_ONLY)
 def final_approvals(db: Session = Depends(get_db)):
     return crud.get_final_approvals(db)
 
-@app.post("/candidates/{candidate_id}/final-decision", response_model=schemas.FinalDecisionOut)
+@app.post("/candidates/{candidate_id}/final-decision", response_model=schemas.FinalDecisionOut, dependencies=HR_ONLY)
 def final_decision(
     candidate_id: int,
     body: schemas.FinalDecisionIn,
@@ -291,40 +296,42 @@ def _plan_action(fn, *args) -> dict:
     except training.InvalidPlanState as exc:
         raise HTTPException(status_code=409, detail=str(exc))
 
-@app.get("/training-plans", response_model=List[schemas.TrainingPlanOut])
+@app.get("/training-plans", response_model=List[schemas.TrainingPlanOut], dependencies=HR_ONLY)
 def list_training_plans(db: Session = Depends(get_db)):
     plans = db.query(models.TrainingPlan).order_by(models.TrainingPlan.plan_id.desc()).all()
     return [_plan_out(p) for p in plans]
 
-@app.post("/training-plans/seed-demo", response_model=List[schemas.TrainingPlanOut])
+@app.post("/training-plans/seed-demo", response_model=List[schemas.TrainingPlanOut], dependencies=HR_ONLY)
 def seed_training_demo(db: Session = Depends(get_db)):
     return [_plan_out(p) for p in training.seed_demo(db)]
 
-@app.get("/training-plans/{plan_id}", response_model=schemas.TrainingPlanOut)
+@app.get("/training-plans/{plan_id}", response_model=schemas.TrainingPlanOut, dependencies=HR_ONLY)
 def get_training_plan(plan_id: int, db: Session = Depends(get_db)):
     return _plan_out(_get_plan(db, plan_id))
 
-@app.put("/training-plans/{plan_id}", response_model=schemas.TrainingPlanOut)
+@app.put("/training-plans/{plan_id}", response_model=schemas.TrainingPlanOut, dependencies=HR_ONLY)
 def edit_training_plan(plan_id: int, body: schemas.TrainingPlanUpdate, db: Session = Depends(get_db)):
     plan = _get_plan(db, plan_id)
     return _plan_action(training.update_modules, db, plan, [m.model_dump() for m in body.modules])
 
-@app.post("/training-plans/{plan_id}/switch-general", response_model=schemas.TrainingPlanOut)
+@app.post("/training-plans/{plan_id}/switch-general", response_model=schemas.TrainingPlanOut, dependencies=HR_ONLY)
 def switch_training_general(plan_id: int, db: Session = Depends(get_db)):
     return _plan_action(training.switch_to_general, db, _get_plan(db, plan_id))
 
-@app.post("/training-plans/{plan_id}/approve", response_model=schemas.TrainingPlanOut)
-def approve_training_plan(plan_id: int, body: schemas.TrainingApproveIn, db: Session = Depends(get_db)):
-    return _plan_action(training.approve, db, _get_plan(db, plan_id), body.approved_by or "HR")
+@app.post("/training-plans/{plan_id}/approve", response_model=schemas.TrainingPlanOut, dependencies=HR_ONLY)
+def approve_training_plan(plan_id: int, body: schemas.TrainingApproveIn, db: Session = Depends(get_db),
+                          user: CurrentUser = Depends(auth.require_hr)):
+    # who approved comes from the login, not from the request body
+    return _plan_action(training.approve, db, _get_plan(db, plan_id), user.email or "HR")
 
-@app.post("/training-plans/{plan_id}/progress", response_model=schemas.TrainingPlanOut)
+@app.post("/training-plans/{plan_id}/progress", response_model=schemas.TrainingPlanOut, dependencies=HR_ONLY)
 def progress_training_plan(plan_id: int, db: Session = Depends(get_db)):
     return _plan_action(training.advance, db, _get_plan(db, plan_id))
 
 # ==================
 # Feedback Endpoint
 # ==================
-@app.post("/jobs/{job_id}/candidates/{candidate_id}/feedback", response_model=schemas.Feedback)
+@app.post("/jobs/{job_id}/candidates/{candidate_id}/feedback", response_model=schemas.Feedback, dependencies=HR_ONLY)
 def submit_feedback(
     job_id: int,
     candidate_id: int,
@@ -348,7 +355,7 @@ def submit_feedback(
 def chat_with_database(
     chat_request: schemas.ChatRequest, 
     db: Session = Depends(get_db),
-    current_user: Dict[str, Any] = Depends(get_current_hr_user) # <-- SECURE
+    current_user: CurrentUser = Depends(auth.require_hr),
 ):
     """
     FOR HR DASHBOARD: Allows HR to ask natural language questions
@@ -356,7 +363,7 @@ def chat_with_database(
     """
     
     # We are now secure and know this is an HR admin
-    print(f"Chat request from user: {current_user['user_id']}")
+    print(f"Chat request from HR user: {current_user.email}")
     
     try:
         answer = chat.run_chat_analytics(
@@ -411,11 +418,11 @@ def submit_exam_answers(
     return {"message": "Exam submitted successfully!"}
 
 
-@app.get("/hr/candidate-exams/{candidate_id}", response_model=List[schemas.CandidateExamResult])
+@app.get("/hr/candidate-exams/{candidate_id}", response_model=List[schemas.CandidateExamResult], dependencies=HR_ONLY)
 def get_candidate_exam_results(
     candidate_id: int, 
     db: Session = Depends(get_db),
-    current_user: Dict[str, Any] = Depends(get_current_hr_user) # Secure this
+    current_user: CurrentUser = Depends(auth.require_hr),
 ):
     """
     FOR HR: Get all completed exam results for a candidate.
@@ -437,10 +444,10 @@ def get_candidate_exam_results(
         
     return processed_results
 
-@app.get("/analytics/dashboard", response_model=schemas.DashboardMetrics)
+@app.get("/analytics/dashboard", response_model=schemas.DashboardMetrics, dependencies=HR_ONLY)
 def get_analytics_dashboard(
     db: Session = Depends(get_db),
-    current_user: Dict[str, Any] = Depends(get_current_hr_user)
+    current_user: CurrentUser = Depends(auth.require_hr),
 ):
     """
     FOR HR DASHBOARD: Get aggregated metrics for the analytics dashboard.

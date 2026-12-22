@@ -123,6 +123,8 @@ Open http://127.0.0.1:8000/docs for the interactive API docs. Run the command fr
 
 ## API overview
 
+**Login required.** Every endpoint except `/health`, `GET /jobs`, `GET /jobs/{id}` and the emailed exam links (`/exam/{token}`) needs the Supabase access token: `Authorization: Bearer <token>`. HR endpoints need the `hr_admin` role (401 without a login, 403 for candidates). Candidates can only apply with, and read applications for, their own email. The backend verifies the token with the project's public signing key and needs `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in `.env`.
+
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/jobs` | Create a job with optional `rounds` (1-6 of `exam`/`technical_interview`/`hr_interview`; default 3 rounds) |

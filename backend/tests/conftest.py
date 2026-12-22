@@ -105,12 +105,37 @@ def _stub_email(monkeypatch, sent, email_ok):
         pass
 
 
+HR_USER = {"id": "test-hr", "email": "hr@example.com", "role": "hr_admin"}
+
+
 @pytest.fixture
 def client():
+    """Test client signed in as HR by default; use `as_user` to change who is calling."""
+    from app import auth
     from app.main import app
 
+    app.dependency_overrides[auth.get_current_user] = lambda: auth.CurrentUser(**HR_USER)
     with TestClient(app) as c:
         yield c
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def as_user(client):
+    """as_user(None) -> anonymous (real token check); as_user("candidate", "me@x.com") -> that user."""
+    from app import auth
+    from app.main import app
+
+    def _switch(role, email="cand@example.com"):
+        if role is None:
+            app.dependency_overrides.pop(auth.get_current_user, None)
+        else:
+            app.dependency_overrides[auth.get_current_user] = lambda: auth.CurrentUser(
+                id="test-" + role, email=email, role=role
+            )
+        return client
+
+    return _switch
 
 
 @pytest.fixture

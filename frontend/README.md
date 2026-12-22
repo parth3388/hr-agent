@@ -23,6 +23,11 @@ There are two dashboards plus a public exam page. Login and roles come from Supa
 - **Analytics**: pipeline funnel, score distribution, per-job metrics, and a chat box to ask the database questions in plain English
 - Manual resume upload on behalf of a candidate
 
+### Sign-up and roles
+- Anyone can sign up, always as a **candidate**. They get a verification code by email (Supabase custom SMTP) and enter it on `/verify-email`.
+- HR accounts are promoted in the Supabase SQL editor: `UPDATE public.user_roles SET role = 'hr_admin' WHERE user_id = (SELECT id FROM auth.users WHERE email = '...');`
+- Every API call sends the Supabase login token; the backend checks it and the role.
+
 ### Candidate portal (`/candidate`, role `candidate`)
 - **Jobs**: browse open roles and apply with a PDF resume
 - **Applications**: own applications with a round tracker (Round X of N, Selected / Not selected) and the Google Meet link

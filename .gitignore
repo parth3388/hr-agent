@@ -25,3 +25,6 @@ Thumbs.db
 
 # Executor scratch
 .superpowers/
+
+# Logs
+*.log

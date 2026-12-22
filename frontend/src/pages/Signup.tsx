@@ -5,7 +5,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { toast } from 'sonner';
 import { Loader2, UserPlus } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
@@ -14,7 +13,6 @@ const Signup = () => {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [role, setRole] = useState<'hr_admin' | 'candidate'>('candidate');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -30,30 +28,32 @@ const Signup = () => {
     setLoading(true);
 
     try {
+      // Everyone signs up as a candidate. HR accounts are promoted by an admin in Supabase.
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
         options: {
           emailRedirectTo: `${window.location.origin}/`,
-          data: {
-            full_name: fullName,
-            role: role,
-          },
+          data: { full_name: fullName },
         },
       });
 
       if (error) throw error;
 
-      toast.success('Account created successfully! Redirecting...');
-      
-      // Navigate based on role
-      setTimeout(() => {
-        if (role === 'hr_admin') {
-          navigate('/hr');
-        } else {
-          navigate('/candidate');
-        }
-      }, 1000);
+      // Supabase returns a user with no identities when the email is already registered
+      if (data.user && data.user.identities?.length === 0) {
+        toast.error('This email is already registered. Please sign in.');
+        return;
+      }
+
+      if (data.session) {
+        toast.success('Account created!');
+        navigate('/');
+        return;
+      }
+
+      toast.success('We sent a verification code to your email.');
+      navigate(`/verify-email?email=${encodeURIComponent(email)}`);
     } catch (error: any) {
       if (error.message.includes('already registered')) {
         toast.error('This email is already registered. Please sign in.');
@@ -112,23 +112,6 @@ const Signup = () => {
                 minLength={6}
                 disabled={loading}
               />
-            </div>
-            <div className="space-y-2">
-              <Label>I am a</Label>
-              <RadioGroup value={role} onValueChange={(value) => setRole(value as 'hr_admin' | 'candidate')} disabled={loading}>
-                <div className="flex items-center space-x-2">
-                  <RadioGroupItem value="candidate" id="candidate" />
-                  <Label htmlFor="candidate" className="font-normal cursor-pointer">
-                    Job Candidate
-                  </Label>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <RadioGroupItem value="hr_admin" id="hr_admin" />
-                  <Label htmlFor="hr_admin" className="font-normal cursor-pointer">
-                    HR Administrator
-                  </Label>
-                </div>
-              </RadioGroup>
             </div>
             <Button type="submit" className="w-full" disabled={loading}>
               {loading ? (

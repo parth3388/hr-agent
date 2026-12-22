@@ -37,7 +37,15 @@ const Login = () => {
         password,
       });
 
-      if (error) throw error;
+      if (error) {
+        if (error.message.toLowerCase().includes('email not confirmed')) {
+          await supabase.auth.resend({ type: 'signup', email });
+          toast.info('Please verify your email first. We sent you a new code.');
+          navigate(`/verify-email?email=${encodeURIComponent(email)}`);
+          return;
+        }
+        throw error;
+      }
 
       // Fetch user role
       const { data: roleData } = await supabase
