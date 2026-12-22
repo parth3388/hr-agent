@@ -17,28 +17,23 @@ Candidate uploads PDF resume
  [Stage 1: fast score]  Gemini parses skills + embeds the resume
         |               cosine similarity vs the job embedding = fit_score (0..1)
         v
- fit_score >= 0.7 ?  --- no --> stored, visible to HR, nothing else happens
+ fit_score >= 0.7 ?  --- no --> status screened_out, visible to HR, nothing else happens
         | yes
-        +--> [Stage 2: deep analysis, background]  detailed 0-100 score,
-        |     validation and recommendation (Nirmaan scorer)
-        |
-        +--> [LangGraph agent, background]
-              1. search HR's Google Calendar for a free 60 min slot
-              2. create a PENDING interview record
-              3. email HR: "interview waiting for approval"
+        +--> [Stage 2: deep analysis, background]  detailed 0-100 score
         v
- HR approves in the dashboard  (POST /pending-interviews/{id}/approve)
+ Round 1 .. Round N  (1 to 6 rounds, chosen by HR per job when the job is created)
+   types: exam | technical_interview | hr_interview
+   - exam round: HR clicks Start -> exam link emailed -> candidate submits -> HR clicks Pass / Fail
+   - interview round: agent proposes a free Calendar slot -> HR approves it (books Calendar + Meet,
+     emails candidate) -> HR clicks Pass / Fail after the interview
+   - Pass starts the next round; Fail rejects the candidate and sends a rejection email
         v
- Approval workflow (the agent never books on its own)
-   - Google Calendar event + Google Meet link (candidate + HR invited)
-   - Gemini generates a job-specific exam, unique one-time link
-   - Gmail to the candidate: time, Meet link, exam link
-        v
- Candidate takes the exam at  <FRONTEND_URL>/exam/<token>
- HR sees answers, scores and analytics, can chat with the database in plain English
+ Final Approval (always last)  -> HR clicks Select (offer email) or Reject (rejection email)
 ```
 
-Human in the loop: the agent can only *propose* an interview. Calendar booking and emails to candidates happen after an explicit HR approval.
+Human in the loop: nothing moves to the next stage and no email reaches a candidate without an explicit HR click. Candidates created before this feature keep the old single-interview flow (status `legacy`).
+
+Candidate `pipeline_status`: `screened_out`, `in_round`, `final_approval`, `selected`, `rejected`, `legacy`. Round status: `pending_approval`, `scheduled`, `awaiting_decision`, `passed`, `failed`.
 
 ## Features
 
@@ -130,13 +125,20 @@ Open http://127.0.0.1:8000/docs for the interactive API docs. Run the command fr
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/jobs` | Create a job (embedding and requirements are generated) |
+| POST | `/jobs` | Create a job with optional `rounds` (1-6 of `exam`/`technical_interview`/`hr_interview`; default 3 rounds) |
 | GET | `/jobs`, `/jobs/{id}` | List / get jobs |
 | POST | `/jobs/{id}/candidates` | Upload a PDF resume (multipart: `name`, `email`, `resume`) |
 | GET | `/jobs/{id}/candidates` | All candidates for a job |
 | GET | `/jobs/{id}/shortlist?min_score=0.7` | Candidates above a score, best first |
 | GET | `/candidates/{id}/analysis` | Detailed (stage 2) analysis |
-| GET | `/pending-interviews` | Interviews waiting for HR |
+| GET | `/pending-round-starts` | Exam rounds waiting for HR to start |
+| POST | `/candidate-rounds/{id}/start` | Start an exam round (emails the exam invite) |
+| GET | `/round-decisions` | Rounds waiting for Pass / Fail |
+| POST | `/candidate-rounds/{id}/decision` | Body `{decision: pass\|fail, notes}`; 409 if not decidable |
+| GET | `/candidates/{id}/rounds` | A candidate's rounds and outcomes |
+| GET | `/final-approvals` | Candidates who cleared every round |
+| POST | `/candidates/{id}/final-decision` | Body `{decision: select\|reject, notes}` |
+| GET | `/pending-interviews` | Interview slots waiting for HR (with `round_name`) |
 | POST | `/pending-interviews/{id}/approve` | Approve: books Calendar + Meet, creates exam, emails candidate |
 | POST | `/jobs/{job_id}/candidates/{candidate_id}/feedback` | HR decision and comments |
 | GET | `/my-applications/{email}` | Candidate portal: own applications with interview status and Meet link |

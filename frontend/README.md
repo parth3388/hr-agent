@@ -14,15 +14,17 @@ There are two dashboards plus a public exam page. Login and roles come from Supa
 
 ### HR dashboard (`/hr`, role `hr_admin`)
 - **Overview**: pipeline at a glance
-- **Job Management**: create jobs (the backend embeds the description with Gemini)
+- **Job Management**: create jobs and choose their hiring rounds (1-6: exam, technical interview, HR interview; Final Approval is always last)
 - **Job Shortlists**: candidates per job with fit score, detailed AI analysis, HR feedback, and exam results
-- **Pending Approvals**: interviews proposed by the AI agent. Approve books Google Calendar + Meet, generates the exam, and emails the candidate
+- **Pending Approvals**: interview slots proposed by the AI agent (approve books Google Calendar + Meet and emails the candidate) and exam rounds ready to start
+- **Round Decisions**: Pass / Fail for candidates whose round is done (exam answers viewable)
+- **Final Approvals**: Select or Reject candidates who cleared every round
 - **Analytics**: pipeline funnel, score distribution, per-job metrics, and a chat box to ask the database questions in plain English
 - Manual resume upload on behalf of a candidate
 
 ### Candidate portal (`/candidate`, role `candidate`)
 - **Jobs**: browse open roles and apply with a PDF resume
-- **Applications**: own applications with status (pending review, awaiting HR approval, interview scheduled) and the Google Meet link
+- **Applications**: own applications with a round tracker (Round X of N, Selected / Not selected) and the Google Meet link
 
 ### Exam page (`/exam/:token`)
 - Public page opened from the link in the candidate's email. Token based, one submission.

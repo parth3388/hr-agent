@@ -6,6 +6,7 @@ import { Calendar, ExternalLink, Link as LinkIcon, Briefcase } from "lucide-reac
 import { Button } from "@/components/ui/button";
 
 import { API_BASE_URL as API_URL } from "@/lib/api";
+import { RoundTracker, TrackerStep } from "./RoundTracker";
 
 // --- 1. Define the data structure from our new endpoint ---
 interface Job {
@@ -28,6 +29,10 @@ interface Application {
   interview?: Interview; // This can be null
   created_at: string; // From Candidate table
   fit_score: number;
+  pipeline_status: string;
+  current_round: number | null;
+  total_rounds: number;
+  rounds: TrackerStep[];
 }
 
 // --- 2. API fetch function ---
@@ -54,6 +59,11 @@ export const ApplicationsTab = () => {
 
   // --- 4. Update status colors ---
   const getStatusInfo = (app?: Application): { text: string, variant: "default" | "destructive" | "secondary" | "outline" } => {
+    if (app?.pipeline_status === "selected") return { text: "Selected", variant: "default" };
+    if (app?.pipeline_status === "rejected" || app?.pipeline_status === "screened_out") {
+      return { text: "Not selected", variant: "destructive" };
+    }
+    if (app?.pipeline_status === "final_approval") return { text: "Final approval", variant: "secondary" };
     if (!app?.interview) {
       return { text: "Pending Review", variant: "secondary" };
     }
@@ -116,7 +126,17 @@ export const ApplicationsTab = () => {
                 </Badge>
               </div>
             </CardHeader>
-            
+            {app.pipeline_status !== "legacy" && (
+              <CardContent>
+                <RoundTracker
+                  steps={app.rounds}
+                  pipelineStatus={app.pipeline_status}
+                  currentRound={app.current_round}
+                  totalRounds={app.total_rounds}
+                />
+              </CardContent>
+            )}
+
             {/* Show schedule details if the interview is scheduled */}
             {app.interview && app.interview.status === 'scheduled' && (
               <CardContent className="space-y-3">

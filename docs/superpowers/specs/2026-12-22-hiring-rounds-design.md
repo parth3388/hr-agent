@@ -105,3 +105,9 @@ New tables, plus small additions. There is no migration tool in the project; `cr
 - Visual layout of the round builder and tracker.
 - Names of the default rounds.
 - Validation messages and empty states.
+
+## Amendments made during planning
+
+- Added pipeline status `legacy` so pre-existing candidates and their approvals keep working unchanged (an interview with no `candidate_round_id` runs the old approval workflow).
+- Exam rounds have no calendar item, so the first exam round needs its own HR start click: `GET /pending-round-starts` lists them, `POST /candidate-rounds/{id}/start` starts them.
+- HR can only decide an exam round when it is `awaiting_decision` (the candidate submitted); an interview round when it is `scheduled`.
