@@ -92,6 +92,18 @@ def _stub_scoring_llm(monkeypatch):
     monkeypatch.setattr(scoring, "call_llm", unavailable)
 
 
+@pytest.fixture(autouse=True)
+def _stub_shortlisting(monkeypatch):
+    """No test calls GitHub; the AI reason falls back to its template unless a test sets call_llm."""
+    from app import shortlisting
+
+    def unavailable(*_a, **_k):
+        raise RuntimeError("disabled in tests")
+
+    monkeypatch.setattr(shortlisting, "fetch_github_profile", lambda username: None)
+    monkeypatch.setattr(shortlisting, "call_llm", unavailable)
+
+
 @pytest.fixture
 def ai_score(monkeypatch):
     """ai_score(75) makes the AI grade every exam 75/100."""

@@ -12,7 +12,7 @@ import pytz
 from . import crud, models, schemas
 from .database import SessionLocal, engine, get_db, create_db_and_tables
 from . import chat
-from . import rounds, round_actions, training, auth, onboarding, automation
+from . import rounds, round_actions, training, auth, onboarding, automation, shortlisting
 from .auth import CurrentUser
 
 HR_ONLY = [Depends(auth.require_hr)]
@@ -149,7 +149,14 @@ def upload_candidate_resume(
     if db_candidate is None:
         raise HTTPException(status_code=500, detail="Could not create candidate.")
         
-    # 5. --- ROUND PIPELINE + DEEP ANALYSIS ---
+    # 5. --- AUTOMATIC SHORTLISTING: resume match + optional GitHub score ---
+    try:
+        shortlisting.screen(db, db_candidate, resume_bytes)
+    except Exception as exc:  # never block an application on scoring
+        db.rollback()
+        print(f"Shortlisting failed for candidate {db_candidate.candidate_id}: {exc}")
+
+    # 6. --- ROUND PIPELINE + DEEP ANALYSIS ---
     first_round = rounds.begin_pipeline(db, db_candidate)
     if first_round is None:
         background_tasks.add_task(automation.send_screened_out_email, db_candidate.candidate_id)
@@ -322,6 +329,22 @@ def rescore_candidate_round(candidate_round_id: int, background_tasks: Backgroun
 @app.get("/candidates/{candidate_id}/rounds", response_model=List[schemas.CandidateRoundOut], dependencies=HR_ONLY)
 def candidate_rounds(candidate_id: int, db: Session = Depends(get_db)):
     return crud.get_candidate_rounds(db, candidate_id)
+
+@app.post("/candidates/{candidate_id}/screening-status", response_model=schemas.Candidate, dependencies=HR_ONLY)
+def override_screening_status(candidate_id: int, body: schemas.ScreeningOverrideIn, background_tasks: BackgroundTasks,
+                              db: Session = Depends(get_db), user: CurrentUser = Depends(auth.get_current_user)):
+    """HR override of the automatic decision: Move to Shortlist / Put On Hold / Reject."""
+    try:
+        candidate, started = rounds.override_screening(db, candidate_id, body.status, user.email or "HR")
+    except rounds.InvalidTransition as exc:
+        raise _round_error(exc)
+    except rounds.RoundNotFound as exc:
+        raise _round_error(exc)
+    if started is not None and started.job_round.round_type != "exam":
+        background_tasks.add_task(round_actions.propose_interview, started.candidate_round_id)
+    if candidate.pipeline_status == "screened_out":
+        background_tasks.add_task(automation.send_screened_out_email, candidate.candidate_id)
+    return candidate
 
 @app.get("/final-approvals", response_model=List[schemas.FinalApprovalItem], dependencies=HR_ONLY)
 def final_approvals(db: Session = Depends(get_db)):

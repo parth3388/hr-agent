@@ -122,6 +122,38 @@ export interface Onboarding {
 
 export type OnboardingDetails = Pick<Onboarding, "phone" | "address" | "emergency_name" | "emergency_phone">;
 
+export type ScreeningStatus = "shortlisted" | "on_hold" | "rejected";
+
+export interface GithubBreakdown {
+  username?: string;
+  note?: string;
+  jd_relevance?: number;
+  recent_activity?: number;
+  project_quality?: number;
+  popularity?: number;
+  profile?: number;
+  top_repos?: string[];
+}
+
+export interface ScreenedCandidate {
+  candidate_id: number;
+  job_id: number;
+  name: string;
+  email: string;
+  fit_score: number | null;
+  pipeline_status: string | null;
+  resume_score: number | null;
+  github_username: string | null;
+  github_score: number | null;
+  github_breakdown: GithubBreakdown | null;
+  final_score: number | null;
+  screening_status: ScreeningStatus | null;
+  screening_reason: string | null;
+  missing_skills: string[] | null;
+  status_overridden_by: string | null;
+  status_overridden_at: string | null;
+}
+
 // fetch() that sends the Supabase login token, so the backend knows who is calling.
 export async function authFetch(input: string, init: RequestInit = {}): Promise<Response> {
   const { data } = await supabase.auth.getSession();
@@ -204,6 +236,16 @@ export const api = {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(details),
+      })
+    ),
+
+  // HR override of the automatic shortlisting decision
+  overrideScreening: async (candidateId: number, status: ScreeningStatus): Promise<ScreenedCandidate> =>
+    jsonOrThrow(
+      await authFetch(`${API_BASE_URL}/candidates/${candidateId}/screening-status`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
       })
     ),
 

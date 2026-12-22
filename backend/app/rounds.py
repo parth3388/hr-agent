@@ -68,8 +68,10 @@ def begin_pipeline(db: Session, candidate: models.Candidate) -> Optional[models.
         .filter_by(job_id=candidate.job_id, position=1)
         .first()
     )
-    if fit < MIN_FIT_SCORE or first is None:
-        candidate.pipeline_status = "screened_out"
+    status = candidate.screening_status or ("shortlisted" if fit >= MIN_FIT_SCORE else "rejected")
+    if status != "shortlisted" or first is None:
+        # On Hold waits for HR in the shortlist screen; Rejected is screened out (and emailed)
+        candidate.pipeline_status = "on_hold" if status == "on_hold" and first is not None else "screened_out"
         db.commit()
         return None
     cr = models.CandidateRound(
@@ -262,3 +264,58 @@ def prepare_rescore(db: Session, candidate_round_id: int) -> None:
         raise InvalidTransition("Only an exam round waiting for a decision can be scored again")
     exam.ai_status = "pending"
     db.commit()
+
+
+# ---- HR override of the automatic shortlisting decision --------------------------
+
+def override_screening(db: Session, candidate_id: int, status: str, by: str):
+    """HR moves a candidate to shortlisted / on_hold / rejected.
+
+    Returns (candidate, started_round): started_round is the new round 1 when a candidate is
+    moved into the pipeline. Rounds that are only waiting for HR are withdrawn on hold/reject;
+    once a round has started, decisions belong to Round Decisions (InvalidTransition).
+    """
+    from datetime import datetime, timezone
+
+    candidate = (db.query(models.Candidate).filter(models.Candidate.candidate_id == candidate_id)
+                   .with_for_update().one_or_none())
+    if candidate is None:
+        db.rollback()
+        raise RoundNotFound(f"Candidate {candidate_id} not found")
+    pipeline = candidate.pipeline_status
+    started_round = None
+    if status == "shortlisted":
+        if pipeline in ("screened_out", "on_hold"):
+            first = db.query(models.JobRound).filter_by(job_id=candidate.job_id, position=1).first()
+            if first is not None:
+                started_round = models.CandidateRound(candidate_id=candidate.candidate_id, round_id=first.round_id,
+                                                      status="pending_approval")
+                db.add(started_round)
+                candidate.pipeline_status = "in_round"
+        elif pipeline != "in_round":
+            db.rollback()
+            raise InvalidTransition("The candidate has already been decided in the hiring rounds")
+    else:
+        if pipeline == "in_round":
+            crs = list(candidate.rounds)
+            if any(cr.status != "pending_approval" for cr in crs):
+                db.rollback()
+                raise InvalidTransition("A round has already started; decide it in Round Decisions")
+            ids = [cr.candidate_round_id for cr in crs]
+            if ids:
+                db.query(models.PendingInterview).filter(
+                    models.PendingInterview.candidate_round_id.in_(ids)).delete(synchronize_session=False)
+                for cr in crs:
+                    db.delete(cr)
+        elif pipeline not in ("screened_out", "on_hold"):
+            db.rollback()
+            raise InvalidTransition("The candidate has already been decided in the hiring rounds")
+        candidate.pipeline_status = "on_hold" if status == "on_hold" else "screened_out"
+    candidate.screening_status = status
+    candidate.status_overridden_by = by
+    candidate.status_overridden_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(candidate)
+    if started_round is not None:
+        db.refresh(started_round)
+    return candidate, started_round

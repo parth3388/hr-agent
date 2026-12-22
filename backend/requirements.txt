@@ -18,3 +18,4 @@ pytz
 langchain-community
 pyjwt[crypto]
 apscheduler  # automation: reminders, joining day, HR digest
+pymupdf  # reads hyperlinks (GitHub profile) inside resume PDFs

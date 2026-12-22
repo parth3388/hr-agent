@@ -28,6 +28,16 @@ _ALTERS = [
     "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS contact_email VARCHAR(255)",
     "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS contact_phone VARCHAR(50)",
     "ALTER TABLE training_plans ADD COLUMN IF NOT EXISTS completed_modules JSON NOT NULL DEFAULT '[]'",
+    "ALTER TABLE candidates ADD COLUMN IF NOT EXISTS resume_score DOUBLE PRECISION",
+    "ALTER TABLE candidates ADD COLUMN IF NOT EXISTS github_username VARCHAR(100)",
+    "ALTER TABLE candidates ADD COLUMN IF NOT EXISTS github_score INTEGER",
+    "ALTER TABLE candidates ADD COLUMN IF NOT EXISTS github_breakdown JSON",
+    "ALTER TABLE candidates ADD COLUMN IF NOT EXISTS final_score DOUBLE PRECISION",
+    "ALTER TABLE candidates ADD COLUMN IF NOT EXISTS screening_status VARCHAR(20)",
+    "ALTER TABLE candidates ADD COLUMN IF NOT EXISTS screening_reason TEXT",
+    "ALTER TABLE candidates ADD COLUMN IF NOT EXISTS missing_skills JSON",
+    "ALTER TABLE candidates ADD COLUMN IF NOT EXISTS status_overridden_by VARCHAR(255)",
+    "ALTER TABLE candidates ADD COLUMN IF NOT EXISTS status_overridden_at TIMESTAMPTZ",
 ]
 
 

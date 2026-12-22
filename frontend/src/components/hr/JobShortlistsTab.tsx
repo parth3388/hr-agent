@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import { api, ScreenedCandidate, ScreeningStatus } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
-import { Loader2, XCircle, Sparkles, ThumbsUp, CheckCircle2, Briefcase, GraduationCap, AlertTriangle, ThumbsDown } from "lucide-react";
+import { Loader2, XCircle, Sparkles, ThumbsUp, CheckCircle2, Briefcase, GraduationCap, AlertTriangle, ThumbsDown, Github, UserCog } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -162,7 +162,54 @@ const AnalysisModal = ({ candidate }: { candidate: any }) => {
   );
 };
 
-// --- 2. MAIN COMPONENT ---
+// --- 2. SHORTLISTING HELPERS ---
+const STATUS_META: Record<ScreeningStatus, { label: string; className: string }> = {
+  shortlisted: { label: "Shortlisted", className: "bg-green-100 text-green-800 border-green-200" },
+  on_hold: { label: "On Hold", className: "bg-yellow-100 text-yellow-800 border-yellow-200" },
+  rejected: { label: "Rejected", className: "bg-red-100 text-red-800 border-red-200" },
+};
+
+// Candidates screened before automatic shortlisting have no status: derive it from the pipeline.
+const statusOf = (c: ScreenedCandidate): ScreeningStatus => {
+  if (c.screening_status) return c.screening_status;
+  if (c.pipeline_status === "on_hold") return "on_hold";
+  if (c.pipeline_status === "screened_out" || c.pipeline_status === "rejected") return "rejected";
+  return "shortlisted";
+};
+
+const resumeOf = (c: ScreenedCandidate) => c.resume_score ?? (c.fit_score != null ? Math.round(c.fit_score * 1000) / 10 : 0);
+const finalOf = (c: ScreenedCandidate) => c.final_score ?? resumeOf(c);
+
+const GithubCell = ({ c }: { c: ScreenedCandidate }) => {
+  const b = c.github_breakdown;
+  if (c.github_score == null) {
+    return (
+      <div className="text-xs text-muted-foreground">
+        Not provided
+        {b?.note && <div title={b.username ?? ""}>{b.note}</div>}
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-1">
+      <div className="font-semibold">{c.github_score}/100</div>
+      {c.github_username && (
+        <a href={`https://github.com/${c.github_username}`} target="_blank" rel="noreferrer"
+           className="text-xs text-primary inline-flex items-center gap-1 hover:underline">
+          <Github className="h-3 w-3" />{c.github_username}
+        </a>
+      )}
+      {b && (
+        <div className="text-[11px] text-muted-foreground leading-tight">
+          JD {b.jd_relevance}/30 · Activity {b.recent_activity}/25<br />
+          Quality {b.project_quality}/20 · Popularity {b.popularity}/15 · Profile {b.profile}/10
+        </div>
+      )}
+    </div>
+  );
+};
+
+// --- 3. MAIN COMPONENT ---
 export const JobShortlistsTab = () => {
   const [selectedJobId, setSelectedJobId] = useState<string>("");
   const [feedbackModal, setFeedbackModal] = useState<{
@@ -171,6 +218,7 @@ export const JobShortlistsTab = () => {
     type: "Approved" | "Rejected";
   }>({ open: false, candidateId: null, type: "Approved" });
   const [feedbackComment, setFeedbackComment] = useState("");
+  const [statusTab, setStatusTab] = useState<ScreeningStatus | "all">("shortlisted");
 
   const queryClient = useQueryClient();
 
@@ -181,10 +229,29 @@ export const JobShortlistsTab = () => {
   });
 
   // Fetch Candidates for the selected job
-  const { data: candidates, isLoading } = useQuery({
+  // Every candidate (rejected ones too), split into status tabs below
+  const { data: candidates, isLoading } = useQuery<ScreenedCandidate[]>({
     queryKey: ["shortlist", selectedJobId],
-    queryFn: () => api.getJobShortlist(selectedJobId),
+    queryFn: () => api.getAllCandidates(selectedJobId),
     enabled: !!selectedJobId,
+  });
+
+  const sorted = [...(candidates ?? [])].sort((a, b) => finalOf(b) - finalOf(a));
+  const counts = {
+    shortlisted: sorted.filter((c) => statusOf(c) === "shortlisted").length,
+    on_hold: sorted.filter((c) => statusOf(c) === "on_hold").length,
+    rejected: sorted.filter((c) => statusOf(c) === "rejected").length,
+    all: sorted.length,
+  };
+  const visible = statusTab === "all" ? sorted : sorted.filter((c) => statusOf(c) === statusTab);
+
+  const overrideMutation = useMutation({
+    mutationFn: (v: { id: number; status: ScreeningStatus }) => api.overrideScreening(v.id, v.status),
+    onSuccess: (_res, v) => {
+      toast.success(`Moved to ${STATUS_META[v.status].label}`);
+      ["shortlist", "pendingRoundStarts", "pendingInterviews"].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
+    },
+    onError: (e: Error) => toast.error(e.message),
   });
 
   // Feedback Mutation
@@ -272,75 +339,114 @@ export const JobShortlistsTab = () => {
       ) : (
         <Card>
           <CardHeader>
-            <CardTitle>Ranked Candidates</CardTitle>
+            <CardTitle>Automatic Shortlisting</CardTitle>
             <CardDescription>
-              Candidates sorted by AI Fit Score. Review the deep dive analysis before making a decision.
+              Final score = 70% resume match + 30% GitHub (resume only when there is no GitHub). 70+ Shortlisted, 50-69 On Hold, below 50 Rejected. Sorted by final score.
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-4">
+            <Tabs value={statusTab} onValueChange={(v) => setStatusTab(v as ScreeningStatus | "all")}>
+              <TabsList>
+                <TabsTrigger value="shortlisted">Shortlisted ({counts.shortlisted})</TabsTrigger>
+                <TabsTrigger value="on_hold">On Hold ({counts.on_hold})</TabsTrigger>
+                <TabsTrigger value="rejected">Rejected ({counts.rejected})</TabsTrigger>
+                <TabsTrigger value="all">All ({counts.all})</TabsTrigger>
+              </TabsList>
+            </Tabs>
+            {visible.length === 0 ? (
+              <p className="text-center py-10 text-muted-foreground">No candidates in this list.</p>
+            ) : (
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Rank</TableHead>
                   <TableHead>Candidate</TableHead>
-                  <TableHead>Fit Score</TableHead>
+                  <TableHead>Final</TableHead>
+                  <TableHead>Resume</TableHead>
+                  <TableHead>GitHub</TableHead>
                   <TableHead>Status</TableHead>
+                  <TableHead className="min-w-[240px]">AI reason &amp; missing skills</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {candidates.map((candidate: any, index: number) => (
+                {visible.map((candidate, index) => {
+                  const status = statusOf(candidate);
+                  const busy = overrideMutation.isPending && overrideMutation.variables?.id === candidate.candidate_id;
+                  return (
                   <TableRow key={candidate.candidate_id}>
-                    <TableCell className="font-medium text-muted-foreground">
-                      #{index + 1}
-                    </TableCell>
+                    <TableCell className="font-medium text-muted-foreground">#{index + 1}</TableCell>
                     <TableCell>
                       <div className="font-medium">{candidate.name}</div>
                       <div className="text-xs text-muted-foreground">{candidate.email}</div>
+                      {candidate.status_overridden_by && (
+                        <Badge variant="outline" className="mt-1 text-[10px] gap-1"
+                               title={`By ${candidate.status_overridden_by}${candidate.status_overridden_at ? ` on ${new Date(candidate.status_overridden_at).toLocaleString()}` : ""}`}>
+                          <UserCog className="h-3 w-3" />Overridden by HR
+                        </Badge>
+                      )}
                     </TableCell>
+                    <TableCell><span className="text-lg font-bold">{finalOf(candidate)}</span></TableCell>
+                    <TableCell>{resumeOf(candidate)}</TableCell>
+                    <TableCell><GithubCell c={candidate} /></TableCell>
                     <TableCell>
-                      <Badge 
-                        variant="secondary" 
-                        className={
-                          candidate.fit_score >= 80 ? "bg-green-100 text-green-800" : 
-                          candidate.fit_score >= 60 ? "bg-yellow-100 text-yellow-800" : 
-                          "bg-red-100 text-red-800"
-                        }
-                      >
-                        {candidate.fit_score}%
-                      </Badge>
+                      <Badge variant="outline" className={STATUS_META[status].className}>{STATUS_META[status].label}</Badge>
                     </TableCell>
-                    <TableCell>
-                      <Badge variant="outline">{candidate.status || "Pending"}</Badge>
+                    <TableCell className="text-xs">
+                      {candidate.screening_reason ? (
+                        <p className="whitespace-pre-line text-muted-foreground">{candidate.screening_reason}</p>
+                      ) : (
+                        <p className="text-muted-foreground italic">Screened before automatic shortlisting</p>
+                      )}
+                      {candidate.missing_skills && candidate.missing_skills.length > 0 && (
+                        <div className="flex flex-wrap gap-1 mt-1">
+                          {candidate.missing_skills.map((s) => (
+                            <Badge key={s} variant="outline" className="text-[10px] border-red-200 text-red-700">{s}</Badge>
+                          ))}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <AnalysisModal candidate={candidate} />
-                        
-                        <Button 
-                          size="sm" 
-                          variant="ghost" 
-                          className="h-8 w-8 p-0 text-green-600 hover:text-green-700 hover:bg-green-50"
-                          onClick={() => openFeedbackModal(candidate.candidate_id, "Approved")}
-                        >
-                          <ThumbsUp className="h-4 w-4" />
-                          <span className="sr-only">Approve</span>
-                        </Button>
-                        <Button 
-                          size="sm" 
-                          variant="ghost" 
-                          className="h-8 w-8 p-0 text-red-600 hover:text-red-700 hover:bg-red-50"
-                          onClick={() => openFeedbackModal(candidate.candidate_id, "Rejected")}
-                        >
-                          <ThumbsDown className="h-4 w-4" />
-                          <span className="sr-only">Reject</span>
-                        </Button>
+                      <div className="flex flex-col items-end gap-1">
+                        <div className="flex items-center gap-1">
+                          <AnalysisModal candidate={candidate} />
+                          <Button size="sm" variant="ghost" className="h-8 w-8 p-0 text-green-600 hover:text-green-700 hover:bg-green-50"
+                                  onClick={() => openFeedbackModal(String(candidate.candidate_id), "Approved")}>
+                            <ThumbsUp className="h-4 w-4" /><span className="sr-only">Good match feedback</span>
+                          </Button>
+                          <Button size="sm" variant="ghost" className="h-8 w-8 p-0 text-red-600 hover:text-red-700 hover:bg-red-50"
+                                  onClick={() => openFeedbackModal(String(candidate.candidate_id), "Rejected")}>
+                            <ThumbsDown className="h-4 w-4" /><span className="sr-only">Bad match feedback</span>
+                          </Button>
+                        </div>
+                        <div className="flex flex-wrap justify-end gap-1">
+                          {status !== "shortlisted" && (
+                            <Button size="sm" variant="outline" className="h-7 text-xs border-green-300 text-green-700" disabled={busy}
+                                    onClick={() => overrideMutation.mutate({ id: candidate.candidate_id, status: "shortlisted" })}>
+                              Move to Shortlist
+                            </Button>
+                          )}
+                          {status !== "on_hold" && (
+                            <Button size="sm" variant="outline" className="h-7 text-xs border-yellow-300 text-yellow-700" disabled={busy}
+                                    onClick={() => overrideMutation.mutate({ id: candidate.candidate_id, status: "on_hold" })}>
+                              Put On Hold
+                            </Button>
+                          )}
+                          {status !== "rejected" && (
+                            <Button size="sm" variant="outline" className="h-7 text-xs border-red-300 text-red-700" disabled={busy}
+                                    onClick={() => overrideMutation.mutate({ id: candidate.candidate_id, status: "rejected" })}>
+                              Reject
+                            </Button>
+                          )}
+                        </div>
                       </div>
                     </TableCell>
                   </TableRow>
-                ))}
+                  );
+                })}
               </TableBody>
             </Table>
+            )}
           </CardContent>
         </Card>
       )}

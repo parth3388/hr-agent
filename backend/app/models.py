@@ -53,6 +53,17 @@ class Candidate(Base):
     
     pipeline_status = Column(String(30), default='screened_out')
     final_notes = Column(Text)
+    # automatic shortlisting (resume match + optional GitHub score)
+    resume_score = Column(Float)
+    github_username = Column(String(100))
+    github_score = Column(Integer)  # None: no GitHub profile (not penalised)
+    github_breakdown = Column(JSON)
+    final_score = Column(Float)
+    screening_status = Column(String(20))  # shortlisted | on_hold | rejected
+    screening_reason = Column(Text)
+    missing_skills = Column(JSON)
+    status_overridden_by = Column(String(255))
+    status_overridden_at = Column(DateTime(timezone=True))
     deep_analysis_status = Column(String(50), default='pending')
     detailed_score = Column(String(10))
     detailed_validation = Column(Text)

@@ -74,6 +74,17 @@ class Candidate(CandidateBase):
     created_at: datetime
     resume_raw_text: Optional[str] = None
     skills_parsed: Optional[dict[str, Any]] = None
+    pipeline_status: Optional[str] = None
+    resume_score: Optional[float] = None
+    github_username: Optional[str] = None
+    github_score: Optional[int] = None
+    github_breakdown: Optional[dict[str, Any]] = None
+    final_score: Optional[float] = None
+    screening_status: Optional[str] = None
+    screening_reason: Optional[str] = None
+    missing_skills: Optional[List[str]] = None
+    status_overridden_by: Optional[str] = None
+    status_overridden_at: Optional[datetime] = None
     
     # --- NEW FIELDS ---
     deep_analysis_status: Optional[str] = None
@@ -413,3 +424,7 @@ class OnboardingOut(BaseModel):
     joining_details: JoiningDetails
     documents: List[OnboardingDocumentOut] = []
     training: Optional[TrainingSummary] = None
+
+
+class ScreeningOverrideIn(BaseModel):
+    status: Literal["shortlisted", "on_hold", "rejected"]

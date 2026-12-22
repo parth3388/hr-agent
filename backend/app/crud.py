@@ -75,6 +75,8 @@ def get_candidate(db: Session, candidate_id: int):
 def get_candidates_for_job(db: Session, job_id: int, skip: int = 0, limit: int = 100):
     return db.query(models.Candidate)\
              .filter(models.Candidate.job_id == job_id)\
+             .order_by(models.Candidate.final_score.desc().nullslast(),
+                       models.Candidate.fit_score.desc().nullslast())\
              .offset(skip)\
              .limit(limit)\
              .all()
