@@ -33,6 +33,23 @@ export const PendingApprovalsTab = () => {
     },
   });
 
+  const { data: roundStarts } = useQuery({
+    queryKey: ["pendingRoundStarts"],
+    queryFn: api.getPendingRoundStarts,
+  });
+
+  const startMutation = useMutation({
+    mutationFn: (candidateRoundId: number) => api.startRound(candidateRoundId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["pendingRoundStarts"] });
+      queryClient.invalidateQueries({ queryKey: ["roundDecisions"] });
+      toast({ title: "Exam sent", description: "The candidate has been emailed the exam invite" });
+    },
+    onError: (e: Error) => {
+      toast({ title: "Could not start round", description: e.message, variant: "destructive" });
+    },
+  });
+
   const formatDateTime = (dateString: string) => {
     const date = new Date(dateString);
     return date.toLocaleString("en-US", {
@@ -56,6 +73,7 @@ export const PendingApprovalsTab = () => {
   }
 
   return (
+    <div className="space-y-6">
     <Card>
       <CardHeader>
         <CardTitle>Pending Interview Approvals</CardTitle>
@@ -74,6 +92,7 @@ export const PendingApprovalsTab = () => {
             <Table>
               <TableHeader>
                 <TableRow>
+                  <TableHead>Round</TableHead>
                   <TableHead>Summary</TableHead>
                   <TableHead>Scheduled Time</TableHead>
                   <TableHead>Job ID</TableHead>
@@ -83,6 +102,7 @@ export const PendingApprovalsTab = () => {
               <TableBody>
                 {interviews.map((interview: any) => (
                   <TableRow key={interview.interview_id}>
+                    <TableCell>{interview.round_name ?? "-"}</TableCell>
                     <TableCell className="font-medium">
                       {interview.summary}
                     </TableCell>
@@ -113,5 +133,45 @@ export const PendingApprovalsTab = () => {
         )}
       </CardContent>
     </Card>
+
+    <Card>
+      <CardHeader>
+        <CardTitle>Exam rounds ready to start</CardTitle>
+        <CardDescription>Starting a round emails the candidate their exam invite</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {!roundStarts || roundStarts.length === 0 ? (
+          <p className="text-center py-6 text-muted-foreground">No exam rounds waiting to start</p>
+        ) : (
+          <div className="rounded-md border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Candidate</TableHead>
+                  <TableHead>Job</TableHead>
+                  <TableHead>Round</TableHead>
+                  <TableHead className="text-right">Action</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {roundStarts.map((w: any) => (
+                  <TableRow key={w.candidate_round_id}>
+                    <TableCell className="font-medium">{w.candidate_name}</TableCell>
+                    <TableCell>{w.job_title}</TableCell>
+                    <TableCell>{w.round_name}</TableCell>
+                    <TableCell className="text-right">
+                      <Button size="sm" onClick={() => startMutation.mutate(w.candidate_round_id)} disabled={startMutation.isPending}>
+                        Start
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+    </div>
   );
 };

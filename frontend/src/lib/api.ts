@@ -10,6 +10,21 @@ export const ROUND_TYPE_LABELS: Record<RoundType, string> = {
   hr_interview: "HR Interview",
 };
 
+// Throws an Error carrying the server's `detail` message on non-2xx responses.
+async function jsonOrThrow(response: Response) {
+  if (!response.ok) {
+    let detail = `Request failed (${response.status})`;
+    try {
+      const body = await response.json();
+      if (typeof body?.detail === "string") detail = body.detail;
+    } catch {
+      /* keep default message */
+    }
+    throw new Error(detail);
+  }
+  return response.json();
+}
+
 export const api = {
   // === HR Endpoints ===
 
@@ -116,6 +131,35 @@ export const api = {
     if (!response.ok) throw new Error("Failed to fetch exam results");
     return response.json();
   },
+
+  // === Hiring rounds ===
+
+  getPendingRoundStarts: async () => (await jsonOrThrow(await fetch(`${API_BASE_URL}/pending-round-starts`))),
+
+  startRound: async (candidateRoundId: number) =>
+    jsonOrThrow(await fetch(`${API_BASE_URL}/candidate-rounds/${candidateRoundId}/start`, { method: "POST" })),
+
+  getRoundDecisions: async () => jsonOrThrow(await fetch(`${API_BASE_URL}/round-decisions`)),
+
+  decideRound: async (candidateRoundId: number, decision: "pass" | "fail", notes?: string) =>
+    jsonOrThrow(
+      await fetch(`${API_BASE_URL}/candidate-rounds/${candidateRoundId}/decision`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision, notes }),
+      })
+    ),
+
+  getFinalApprovals: async () => jsonOrThrow(await fetch(`${API_BASE_URL}/final-approvals`)),
+
+  finalDecision: async (candidateId: number, decision: "select" | "reject", notes?: string) =>
+    jsonOrThrow(
+      await fetch(`${API_BASE_URL}/candidates/${candidateId}/final-decision`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision, notes }),
+      })
+    ),
 
   // === Candidate & Public Endpoints ===
 

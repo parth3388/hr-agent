@@ -6,6 +6,8 @@ import { JobShortlistsTab } from '@/components/hr/JobShortlistsTab';
 import { JobManagementTab } from '@/components/hr/JobManagementTab';
 import { OverviewTab } from '@/components/hr/OverviewTab';
 import { AnalyticsTab } from '@/components/hr/AnalyticsTab'; // <-- 1. IMPORT NEW TAB
+import { RoundDecisionsTab } from '@/components/hr/RoundDecisionsTab';
+import { FinalApprovalsTab } from '@/components/hr/FinalApprovalsTab';
 const HRDashboard = () => {
   const [searchParams] = useSearchParams();
   const currentTab = searchParams.get('tab') || 'overview';
@@ -18,10 +20,14 @@ const HRDashboard = () => {
         return <JobShortlistsTab />;
       case 'management':
         return <JobManagementTab />;
+      case 'decisions':
+        return <RoundDecisionsTab />;
+      case 'final':
+        return <FinalApprovalsTab />;
+      case 'analytics':
+        return <AnalyticsTab />;
+      case 'overview':
       default:
-      case 'analytics': // <-- 2. ADD NEW CASE
-        return <AnalyticsTab />; // <-- 3. RENDER NEW TAB
-      case 'overview':http://127.0.0.1:8000
         return <OverviewTab />;
     }
   };
