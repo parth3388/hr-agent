@@ -62,5 +62,10 @@ jobs:
             docker compose pull
             docker compose up -d --remove-orphans
             docker image prune -f
-            sleep 10
-            curl -f http://localhost/api/health || exit 1
+            # the backend needs a while to start: retry for up to 2 minutes
+            for i in $(seq 1 24); do
+              if curl -fs http://localhost/api/health; then echo " healthy"; exit 0; fi
+              sleep 5
+            done
+            echo "backend did not become healthy; check 'docker compose logs backend' on the server"
+            exit 1
