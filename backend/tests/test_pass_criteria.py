@@ -130,3 +130,34 @@ def test_double_score_is_409(client, db, make_job, proposals):
 
 def test_score_out_of_range_is_422(client):
     assert client.post("/candidate-rounds/1/score", json={"score": 101}).status_code == 422
+
+
+def test_score_exam_sends_each_answer_with_its_question(monkeypatch):
+    """The exam page sends answers as question_0, question_1, ... (0-based)."""
+    from app import scoring
+
+    seen = {}
+
+    def fake_llm(system, user):
+        seen["prompt"] = user
+        return json.dumps({"score": 70, "summary": "ok"})
+
+    monkeypatch.setattr(scoring, "call_llm", fake_llm)
+    questions = {"questions": [
+        {"question_text": "What is FastAPI?", "question_type": "short-answer"},
+        {"question_text": "Pick a database", "question_type": "multiple-choice", "options": ["Postgres", "Excel"]},
+    ]}
+    assert scoring.score_exam(questions, {"question_0": "A Python web framework", "question_1": "Postgres"}) == (70, "ok")
+    prompt = seen["prompt"]
+    assert "(no answer)" not in prompt
+    assert prompt.index("What is FastAPI?") < prompt.index("A Python web framework") < prompt.index("Pick a database")
+    assert prompt.index("Pick a database") < prompt.index("Postgres, Excel") < prompt.rindex("Postgres")
+
+
+def test_score_exam_marks_unanswered_questions(monkeypatch):
+    from app import scoring
+
+    seen = {}
+    monkeypatch.setattr(scoring, "call_llm", lambda s, u: seen.setdefault("p", u) and json.dumps({"score": 10, "summary": ""}))
+    scoring.score_exam({"questions": [{"question_text": "Q1"}, {"question_text": "Q2"}]}, {"question_0": "only one"})
+    assert seen["p"].count("(no answer)") == 1
