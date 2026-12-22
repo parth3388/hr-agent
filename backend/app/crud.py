@@ -27,6 +27,12 @@ def _create_embedding(text: str) -> list[float]:
 def get_job(db: Session, job_id: int):
     return db.query(models.Job).filter(models.Job.job_id == job_id).first()
 
+def get_job_rounds(db: Session, job_id: int) -> List[models.JobRound]:
+    return (db.query(models.JobRound)
+              .filter(models.JobRound.job_id == job_id)
+              .order_by(models.JobRound.position)
+              .all())
+
 def get_jobs(db: Session, skip: int = 0, limit: int = 100):
     return db.query(models.Job).offset(skip).limit(limit).all()
 
@@ -42,6 +48,17 @@ def create_job(db: Session, job: schemas.JobCreate):
         embedding=embedding
     )
     db.add(db_job)
+    db.flush()  # job_id needed for the rounds
+
+    default_names = dict(models.DEFAULT_ROUNDS)
+    requested = job.rounds or [schemas.RoundIn(round_type=t, name=n) for t, n in models.DEFAULT_ROUNDS]
+    for position, r in enumerate(requested, start=1):
+        db.add(models.JobRound(
+            job_id=db_job.job_id,
+            position=position,
+            round_type=r.round_type,
+            name=(r.name or "").strip() or default_names[r.round_type],
+        ))
     db.commit()
     db.refresh(db_job)
     return db_job
