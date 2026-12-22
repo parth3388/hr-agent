@@ -283,3 +283,41 @@ class FinalApprovalItem(BaseModel):
     fit_score: Optional[float] = None
     detailed_score: Optional[str] = None
     rounds: List[CandidateRoundOut]
+
+
+# ==================
+# Training plan schemas
+# ==================
+class SkillGap(BaseModel):
+    skill: str
+    priority: Literal["high", "medium", "low"] = "medium"
+    reason: str = ""
+
+class TrainingModule(BaseModel):
+    title: str = Field(min_length=1, max_length=255)
+    skill: str = ""
+    duration_days: int = Field(ge=1, le=30)
+    type: Literal["course", "project", "mentor_session"] = "course"
+    category: Literal["onboarding", "gap"] = "gap"
+
+class TrainingPlanOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    plan_id: int
+    candidate_id: int
+    candidate_name: str
+    job_id: int
+    job_title: str
+    path: str
+    skill_gaps: List[SkillGap]
+    modules: List[TrainingModule]
+    total_duration_days: int
+    summary: Optional[str] = None
+    status: str
+    approved_by: Optional[str] = None
+    approved_at: Optional[datetime] = None
+
+class TrainingPlanUpdate(BaseModel):
+    modules: List[TrainingModule] = Field(min_length=1, max_length=30)
+
+class TrainingApproveIn(BaseModel):
+    approved_by: Optional[str] = None

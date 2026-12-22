@@ -71,6 +71,16 @@ def _stub_ai(monkeypatch):
     monkeypatch.setattr(crud, "run_deep_analysis_task", lambda *a, **k: None)
 
 
+@pytest.fixture(autouse=True)
+def _stub_training_llm(monkeypatch):
+    from app import training
+
+    monkeypatch.setattr(
+        training, "call_llm",
+        lambda system, user: '{"training_path": "general", "skill_gaps": [], "recommended_modules": [], "summary": "ok"}',
+    )
+
+
 @pytest.fixture
 def sent():
     """Every email attempted, as (to, subject, body)."""

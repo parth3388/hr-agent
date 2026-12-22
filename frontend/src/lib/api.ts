@@ -10,6 +10,29 @@ export const ROUND_TYPE_LABELS: Record<RoundType, string> = {
   hr_interview: "HR Interview",
 };
 
+export interface TrainingModule {
+  title: string;
+  skill: string;
+  duration_days: number;
+  type: "course" | "project" | "mentor_session";
+  category: "onboarding" | "gap";
+}
+
+export interface TrainingPlan {
+  plan_id: number;
+  candidate_id: number;
+  candidate_name: string;
+  job_title: string;
+  path: "personalised" | "general";
+  skill_gaps: { skill: string; priority: "high" | "medium" | "low"; reason: string }[];
+  modules: TrainingModule[];
+  total_duration_days: number;
+  summary: string | null;
+  status: "pending_approval" | "approved" | "in_progress" | "completed";
+  approved_by: string | null;
+  approved_at: string | null;
+}
+
 // Throws an Error carrying the server's `detail` message on non-2xx responses.
 async function jsonOrThrow(response: Response) {
   if (!response.ok) {
@@ -160,6 +183,37 @@ export const api = {
         body: JSON.stringify({ decision, notes }),
       })
     ),
+
+  // === Training plans ===
+
+  getTrainingPlans: async () => jsonOrThrow(await fetch(`${API_BASE_URL}/training-plans`)),
+
+  seedTrainingDemo: async () =>
+    jsonOrThrow(await fetch(`${API_BASE_URL}/training-plans/seed-demo`, { method: "POST" })),
+
+  updateTrainingPlan: async (planId: number, modules: TrainingModule[]) =>
+    jsonOrThrow(
+      await fetch(`${API_BASE_URL}/training-plans/${planId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ modules }),
+      })
+    ),
+
+  switchTrainingToGeneral: async (planId: number) =>
+    jsonOrThrow(await fetch(`${API_BASE_URL}/training-plans/${planId}/switch-general`, { method: "POST" })),
+
+  approveTrainingPlan: async (planId: number, approvedBy?: string) =>
+    jsonOrThrow(
+      await fetch(`${API_BASE_URL}/training-plans/${planId}/approve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ approved_by: approvedBy }),
+      })
+    ),
+
+  progressTrainingPlan: async (planId: number) =>
+    jsonOrThrow(await fetch(`${API_BASE_URL}/training-plans/${planId}/progress`, { method: "POST" })),
 
   // === Candidate & Public Endpoints ===
 

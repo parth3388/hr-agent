@@ -138,6 +138,12 @@ Open http://127.0.0.1:8000/docs for the interactive API docs. Run the command fr
 | GET | `/candidates/{id}/rounds` | A candidate's rounds and outcomes |
 | GET | `/final-approvals` | Candidates who cleared every round |
 | POST | `/candidates/{id}/final-decision` | Body `{decision: select\|reject, notes}` |
+| GET | `/training-plans` | Training plans of hired candidates (created automatically on Select) |
+| GET/PUT | `/training-plans/{id}` | Read / edit modules (only while pending approval) |
+| POST | `/training-plans/{id}/approve` | HR approves and assigns the plan |
+| POST | `/training-plans/{id}/switch-general` | Drop gap modules, keep general onboarding |
+| POST | `/training-plans/{id}/progress` | approved -> in progress -> completed |
+| POST | `/training-plans/seed-demo` | Two demo hired candidates (personalised + general) |
 | GET | `/pending-interviews` | Interview slots waiting for HR (with `round_name`) |
 | POST | `/pending-interviews/{id}/approve` | Approve: books Calendar + Meet, creates exam, emails candidate |
 | POST | `/jobs/{job_id}/candidates/{candidate_id}/feedback` | HR decision and comments |

@@ -165,3 +165,26 @@ class CandidateRound(Base):
 
     candidate = relationship("Candidate", back_populates="rounds")
     job_round = relationship("JobRound")
+
+
+# --- POST-HIRING TRAINING ---
+
+class TrainingPlan(Base):
+    """Onboarding/training plan for a hired candidate. HR approves it before it is assigned."""
+    __tablename__ = "training_plans"
+    plan_id = Column(Integer, primary_key=True)
+    candidate_id = Column(Integer, ForeignKey("candidates.candidate_id"), nullable=False, unique=True)
+    job_id = Column(Integer, ForeignKey("jobs.job_id"), nullable=False)
+    path = Column(String(20), nullable=False)  # personalised | general
+    skill_gaps = Column(JSON, nullable=False, default=list)
+    modules = Column(JSON, nullable=False, default=list)
+    total_duration_days = Column(Integer, nullable=False, default=0)
+    summary = Column(Text)
+    source = Column(String(20), default="ai")  # ai | fallback | demo
+    status = Column(String(30), nullable=False, default="pending_approval")
+    approved_by = Column(String(255))
+    approved_at = Column(DateTime(timezone=True))
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    candidate = relationship("Candidate")
+    job = relationship("Job")
