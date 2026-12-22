@@ -1,0 +1,138 @@
+import os
+import pathlib
+
+import pytest
+from dotenv import dotenv_values
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+
+# --- Point the app at a separate test database BEFORE importing `app` ---------
+_env = dotenv_values(pathlib.Path(__file__).resolve().parents[1] / ".env")
+_real_url = make_url(_env["DATABASE_URL"])
+_test_url = _real_url.set(database="hrms_test")
+
+
+def _ensure_test_db():
+    admin = create_engine(_real_url.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    with admin.connect() as conn:
+        exists = conn.execute(text("select 1 from pg_database where datname = 'hrms_test'")).scalar()
+        if not exists:
+            conn.execute(text("CREATE DATABASE hrms_test"))
+    admin.dispose()
+
+
+_ensure_test_db()
+os.environ["DATABASE_URL"] = _test_url.render_as_string(hide_password=False)
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app import crud, models  # noqa: E402
+from app.database import SessionLocal, engine  # noqa: E402
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _schema():
+    models.Base.metadata.drop_all(engine)
+    models.Base.metadata.create_all(engine)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _clean_tables(_schema):
+    names = ", ".join(f'"{t.name}"' for t in models.Base.metadata.sorted_tables)
+    with engine.begin() as conn:
+        conn.execute(text(f"TRUNCATE TABLE {names} RESTART IDENTITY CASCADE"))
+    yield
+
+
+class _Parsed:
+    def dict(self):
+        return {}
+
+
+class _FakeChain:
+    def invoke(self, *_args, **_kwargs):
+        return _Parsed()
+
+
+@pytest.fixture(autouse=True)
+def _stub_ai(monkeypatch):
+    """No test touches Gemini."""
+
+    def fake_embedding(text_in: str):
+        if "LOWFIT" in text_in:
+            return [0.0, 1.0] + [0.0] * 766
+        return [1.0] + [0.0] * 767
+
+    monkeypatch.setattr(crud, "_create_embedding", fake_embedding)
+    monkeypatch.setattr(crud, "get_job_parser_chain", lambda: _FakeChain())
+    monkeypatch.setattr(crud, "get_resume_parser_chain", lambda: _FakeChain())
+    monkeypatch.setattr(crud, "run_deep_analysis_task", lambda *a, **k: None)
+
+
+@pytest.fixture
+def sent():
+    """Every email attempted, as (to, subject, body)."""
+    return []
+
+
+@pytest.fixture
+def email_ok():
+    """Flip ["value"] to False to simulate Gmail failing."""
+    return {"value": True}
+
+
+@pytest.fixture(autouse=True)
+def _stub_email(monkeypatch, sent, email_ok):
+    def fake_send_email(to, subject, body):
+        sent.append((to, subject, body))
+        return email_ok["value"]
+
+    try:
+        monkeypatch.setattr("app.round_actions.send_email", fake_send_email, raising=False)
+    except ImportError:  # round_actions arrives in a later task
+        pass
+
+
+@pytest.fixture
+def client():
+    from app.main import app
+
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture
+def db():
+    session = SessionLocal()
+    try:
+        yield session
+    finally:
+        session.close()
+
+
+@pytest.fixture
+def make_job(client):
+    def _make(title="J", rounds=None):
+        body = {"title": title, "description_text": "A job description"}
+        if rounds is not None:
+            body["rounds"] = rounds
+        r = client.post("/jobs", json=body)
+        assert r.status_code == 201, r.text
+        return r.json()
+
+    return _make
+
+
+@pytest.fixture
+def make_candidate(db):
+    def _make(job_id, name="Ann", email="ann@example.com", fit=0.9):
+        c = models.Candidate(
+            job_id=job_id, name=name, email=email, fit_score=fit, resume_raw_text="resume"
+        )
+        db.add(c)
+        db.commit()
+        db.refresh(c)
+        return c
+
+    return _make
