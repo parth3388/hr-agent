@@ -10,6 +10,7 @@ import pytz
 from . import crud, models, schemas
 from .database import SessionLocal, engine, get_db, create_db_and_tables
 from . import chat
+from . import rounds, round_actions
 
 from .agent import app as agent_app
 from .agent import run_approval_workflow
@@ -106,40 +107,12 @@ def upload_candidate_resume(
     if db_candidate is None:
         raise HTTPException(status_code=500, detail="Could not create candidate.")
         
-    # 5. --- TRIGGER THE AGENT & DEEP ANALYSIS ---
-    MIN_FIT_SCORE = 0.7 
-    if db_candidate.fit_score and db_candidate.fit_score >= MIN_FIT_SCORE:
-        print(f"Candidate {db_candidate.candidate_id} scored {db_candidate.fit_score}. Triggering agent...")
-        
-        # --- Time Zone Fix ---
-        HR_TIMEZONE = pytz.timezone("Asia/Kolkata")
-        now_in_hr_tz = datetime.now(HR_TIMEZONE)
-        tomorrow_in_hr_tz = (now_in_hr_tz + timedelta(days=1))
-        start_search_dt_in_hr_tz = tomorrow_in_hr_tz.replace(hour=9, minute=30, second=0, microsecond=0)
-        start_search_utc = start_search_dt_in_hr_tz.astimezone(timezone.utc)
-        start_search_iso = start_search_utc.isoformat()
-
-        initial_state = {
-            "messages": [
-                HumanMessage(
-                    content=f"New high-fit candidate detected: {db_candidate.name}. "
-                            f"Start the interview proposal workflow. "
-                            f"You must search for a 60-minute slot. "
-                            f"The HR manager is in India (IST / UTC+5:30). "
-                            f"You MUST start your calendar search no earlier than this exact UTC timestamp: {start_search_iso}"
-                )
-            ],
-            "job_id": db_job.job_id,
-            "candidate_id": db_candidate.candidate_id,
-            "candidate_name": db_candidate.name,
-            "candidate_email": db_candidate.email,
-        }
-        
-        # --- ADD BOTH TASKS TO BACKGROUND ---
-        # Task 1: The Agent (for scheduling)
-        background_tasks.add_task(agent_app.invoke, initial_state)
-        
-        # Task 2: The Deep Analysis (for detailed scoring)
+    # 5. --- ROUND PIPELINE + DEEP ANALYSIS ---
+    first_round = rounds.begin_pipeline(db, db_candidate)
+    if first_round is not None:
+        # Exam rounds wait for HR's "start"; interview rounds ask the agent for a slot now.
+        if first_round.job_round.round_type != "exam":
+            background_tasks.add_task(round_actions.propose_interview, first_round.candidate_round_id)
         background_tasks.add_task(crud.run_deep_analysis_task, db_candidate.candidate_id, db_job.job_id)
 
     return db_candidate
@@ -215,6 +188,71 @@ def my_applications(email: str, db: Session = Depends(get_db)):
 def candidate_status(email: str, db: Session = Depends(get_db)):
     """Same data as /my-applications/{email}, with the email as a query parameter."""
     return crud.get_applications_by_email(db, email)
+
+# ==================
+# Hiring Round Endpoints
+# ==================
+def _round_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, rounds.RoundNotFound):
+        return HTTPException(status_code=404, detail=str(exc))
+    if isinstance(exc, rounds.InvalidTransition):
+        return HTTPException(status_code=409, detail=str(exc))
+    return HTTPException(status_code=502, detail=str(exc))
+
+@app.get("/pending-round-starts", response_model=List[schemas.RoundWorkItem])
+def pending_round_starts(db: Session = Depends(get_db)):
+    """Exam rounds waiting for HR to start them."""
+    return crud.get_round_work_items(db, "start")
+
+@app.post("/candidate-rounds/{candidate_round_id}/start", response_model=schemas.CandidateRoundOut)
+def start_candidate_round(candidate_round_id: int, db: Session = Depends(get_db)):
+    try:
+        cr = rounds.start_round(db, candidate_round_id)
+    except (rounds.InvalidTransition, round_actions.ActionFailed) as exc:
+        raise _round_error(exc)
+    return crud.round_to_dict(cr)
+
+@app.get("/round-decisions", response_model=List[schemas.RoundWorkItem])
+def round_decisions(db: Session = Depends(get_db)):
+    """Rounds waiting for HR's Pass / Fail."""
+    return crud.get_round_work_items(db, "decision")
+
+@app.post("/candidate-rounds/{candidate_round_id}/decision", response_model=schemas.DecisionOut)
+def decide_candidate_round(
+    candidate_round_id: int,
+    body: schemas.DecisionIn,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    try:
+        result = rounds.decide_round(db, candidate_round_id, body.decision, body.notes)
+    except (rounds.InvalidTransition, round_actions.ActionFailed) as exc:
+        raise _round_error(exc)
+    next_round = result.next_round
+    if next_round is not None and next_round.job_round.round_type != "exam":
+        background_tasks.add_task(round_actions.propose_interview, next_round.candidate_round_id)
+    return {
+        "candidate_round": crud.round_to_dict(result.candidate_round),
+        "next_round": crud.round_to_dict(next_round) if next_round else None,
+        "pipeline_status": result.pipeline_status,
+        "email_sent": result.email_sent,
+    }
+
+@app.get("/candidates/{candidate_id}/rounds", response_model=List[schemas.CandidateRoundOut])
+def candidate_rounds(candidate_id: int, db: Session = Depends(get_db)):
+    return crud.get_candidate_rounds(db, candidate_id)
+
+@app.get("/final-approvals", response_model=List[schemas.FinalApprovalItem])
+def final_approvals(db: Session = Depends(get_db)):
+    return crud.get_final_approvals(db)
+
+@app.post("/candidates/{candidate_id}/final-decision", response_model=schemas.FinalDecisionOut)
+def final_decision(candidate_id: int, body: schemas.FinalDecisionIn, db: Session = Depends(get_db)):
+    try:
+        result = rounds.final_decision(db, candidate_id, body.decision, body.notes)
+    except rounds.InvalidTransition as exc:
+        raise _round_error(exc)
+    return {"pipeline_status": result.candidate.pipeline_status, "email_sent": result.email_sent}
 
 # ==================
 # Feedback Endpoint

@@ -22,6 +22,10 @@ class InvalidTransition(Exception):
     """The requested move is not allowed from the current state."""
 
 
+class RoundNotFound(InvalidTransition):
+    """The candidate round or candidate does not exist (API maps this to 404)."""
+
+
 @dataclass
 class DecisionResult:
     candidate_round: models.CandidateRound
@@ -52,7 +56,7 @@ def _lock_round(db: Session, candidate_round_id: int) -> models.CandidateRound:
         .one_or_none()
     )
     if cr is None:
-        raise InvalidTransition(f"Candidate round {candidate_round_id} not found")
+        raise RoundNotFound(f"Candidate round {candidate_round_id} not found")
     return cr
 
 
@@ -172,7 +176,10 @@ def final_decision(
         .with_for_update()
         .one_or_none()
     )
-    if candidate is None or candidate.pipeline_status != "final_approval":
+    if candidate is None:
+        db.rollback()
+        raise RoundNotFound(f"Candidate {candidate_id} not found")
+    if candidate.pipeline_status != "final_approval":
         db.rollback()
         raise InvalidTransition("Candidate is not waiting for final approval")
     candidate.pipeline_status = "selected" if decision == "select" else "rejected"

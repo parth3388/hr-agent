@@ -88,6 +88,11 @@ class PendingInterview(Base):
     
     candidate = relationship("Candidate", back_populates="pending_interviews")
     job = relationship("Job")
+    candidate_round = relationship("CandidateRound")
+
+    @property
+    def round_name(self):
+        return self.candidate_round.job_round.name if self.candidate_round else None
 
 class Feedback(Base):
     __tablename__ = "feedback"

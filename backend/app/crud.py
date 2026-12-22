@@ -348,8 +348,74 @@ def get_job_metrics(db: Session) -> schemas.JobMetrics:
 # ==================
 # Candidate portal: a candidate's own applications
 # ==================
+def round_to_dict(cr: models.CandidateRound) -> dict:
+    return {
+        "candidate_round_id": cr.candidate_round_id,
+        "round_id": cr.round_id,
+        "position": cr.job_round.position,
+        "round_name": cr.job_round.name,
+        "round_type": cr.job_round.round_type,
+        "status": cr.status,
+        "decision_notes": cr.decision_notes,
+    }
+
+
+def get_candidate_rounds(db: Session, candidate_id: int) -> List[dict]:
+    rows = (db.query(models.CandidateRound)
+              .join(models.JobRound, models.CandidateRound.round_id == models.JobRound.round_id)
+              .filter(models.CandidateRound.candidate_id == candidate_id)
+              .order_by(models.JobRound.position)
+              .all())
+    return [round_to_dict(r) for r in rows]
+
+
+def get_round_work_items(db: Session, kind: str) -> List[dict]:
+    """kind='start': exam rounds HR must start. kind='decision': rounds waiting for Pass/Fail."""
+    q = (db.query(models.CandidateRound)
+           .join(models.JobRound, models.CandidateRound.round_id == models.JobRound.round_id))
+    is_exam = models.JobRound.round_type == "exam"
+    if kind == "start":
+        q = q.filter(is_exam, models.CandidateRound.status == "pending_approval")
+    else:
+        q = q.filter(((is_exam) & (models.CandidateRound.status == "awaiting_decision"))
+                     | ((~is_exam) & (models.CandidateRound.status == "scheduled")))
+    items = []
+    for cr in q.order_by(models.CandidateRound.candidate_round_id).all():
+        cand = cr.candidate
+        job = db.get(models.Job, cand.job_id)
+        items.append({
+            "candidate_round_id": cr.candidate_round_id,
+            "candidate_id": cand.candidate_id,
+            "candidate_name": cand.name,
+            "job_id": job.job_id,
+            "job_title": job.title,
+            "round_name": cr.job_round.name,
+            "round_type": cr.job_round.round_type,
+            "status": cr.status,
+        })
+    return items
+
+
+def get_final_approvals(db: Session) -> List[dict]:
+    candidates = (db.query(models.Candidate)
+                    .filter(models.Candidate.pipeline_status == "final_approval")
+                    .order_by(models.Candidate.candidate_id)
+                    .all())
+    return [{
+        "candidate_id": c.candidate_id,
+        "candidate_name": c.name,
+        "job_title": db.get(models.Job, c.job_id).title,
+        "fit_score": float(c.fit_score) if c.fit_score is not None else None,
+        "detailed_score": c.detailed_score,
+        "rounds": get_candidate_rounds(db, c.candidate_id),
+    } for c in candidates]
+
+
+_ACTIVE_ROUND = ("pending_approval", "scheduled", "awaiting_decision")
+
+
 def get_applications_by_email(db: Session, email: str):
-    """All applications for a candidate email, newest first, each with its latest interview."""
+    """All applications for a candidate email, newest first, each with its latest interview and round tracker."""
     candidates = db.query(models.Candidate)\
         .filter(func.lower(models.Candidate.email) == email.strip().lower())\
         .order_by(models.Candidate.created_at.desc())\
@@ -360,11 +426,24 @@ def get_applications_by_email(db: Session, email: str):
             .filter(models.PendingInterview.candidate_id == c.candidate_id)\
             .order_by(models.PendingInterview.created_at.desc())\
             .first()
+        by_round = {cr.round_id: cr for cr in c.rounds}
+        job_rounds = get_job_rounds(db, c.job_id)
+        steps, current = [], None
+        for jr in job_rounds:
+            cr = by_round.get(jr.round_id)
+            status = cr.status if cr else "upcoming"
+            if cr and cr.status in _ACTIVE_ROUND:
+                current = jr.position
+            steps.append({"name": jr.name, "round_type": jr.round_type, "status": status})
         result.append({
             "candidate_id": c.candidate_id,
             "job": {"job_id": c.job.job_id, "title": c.job.title},
             "interview": interview,
             "created_at": c.created_at,
             "fit_score": float(c.fit_score) if c.fit_score is not None else 0.0,
+            "pipeline_status": c.pipeline_status or "legacy",
+            "current_round": current,
+            "total_rounds": len(job_rounds),
+            "rounds": steps,
         })
     return result

@@ -1,3 +1,4 @@
+import json
 import os
 import pathlib
 
@@ -26,7 +27,7 @@ os.environ["DATABASE_URL"] = _test_url.render_as_string(hide_password=False)
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import crud, models  # noqa: E402
+from app import crud, models, round_actions  # noqa: E402
 from app.database import SessionLocal, engine  # noqa: E402
 
 
@@ -136,3 +137,24 @@ def make_candidate(db):
         return c
 
     return _make
+
+
+@pytest.fixture
+def exam_tool(monkeypatch):
+    """Replace the Gemini exam generator; records how often it ran."""
+    state = {"calls": 0, "fail": False}
+
+    class FakeExamTool:
+        def invoke(self, args):
+            state["calls"] += 1
+            if state["fail"]:
+                return json.dumps({"error": "429 quota", "success": False})
+            s = SessionLocal()
+            try:
+                exam = crud.create_exam(s, args["job_id"], {"questions": [{"question_text": "Q1"}]})
+                return json.dumps({"exam_id": exam.exam_id, "success": True})
+            finally:
+                s.close()
+
+    monkeypatch.setattr(round_actions, "GenerateExamTool", FakeExamTool)
+    return state

@@ -83,6 +83,7 @@ class PendingInterview(PendingInterviewBase):
     job_id: int
     status: str
     created_at: datetime
+    round_name: Optional[str] = None
 
 # ==================
 # Feedback Schemas
@@ -209,6 +210,11 @@ class ApplicationJob(BaseModel):
     job_id: int
     title: str
 
+class TrackerStep(BaseModel):
+    name: str
+    round_type: str
+    status: str
+
 class ApplicationInterview(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     interview_id: int
@@ -224,3 +230,56 @@ class Application(BaseModel):
     interview: Optional[ApplicationInterview] = None
     created_at: datetime
     fit_score: float
+    pipeline_status: str = "legacy"
+    current_round: Optional[int] = None
+    total_rounds: int = 0
+    rounds: List[TrackerStep] = []
+
+
+# ==================
+# Hiring round schemas
+# ==================
+class CandidateRoundOut(BaseModel):
+    candidate_round_id: int
+    round_id: int
+    position: int
+    round_name: str
+    round_type: str
+    status: str
+    decision_notes: Optional[str] = None
+
+class DecisionIn(BaseModel):
+    decision: Literal["pass", "fail"]
+    notes: Optional[str] = None
+
+class DecisionOut(BaseModel):
+    candidate_round: CandidateRoundOut
+    next_round: Optional[CandidateRoundOut] = None
+    pipeline_status: str
+    email_sent: bool
+
+class RoundWorkItem(BaseModel):
+    candidate_round_id: int
+    candidate_id: int
+    candidate_name: str
+    job_id: int
+    job_title: str
+    round_name: str
+    round_type: str
+    status: str
+
+class FinalDecisionIn(BaseModel):
+    decision: Literal["select", "reject"]
+    notes: Optional[str] = None
+
+class FinalDecisionOut(BaseModel):
+    pipeline_status: str
+    email_sent: bool
+
+class FinalApprovalItem(BaseModel):
+    candidate_id: int
+    candidate_name: str
+    job_title: str
+    fit_score: Optional[float] = None
+    detailed_score: Optional[str] = None
+    rounds: List[CandidateRoundOut]
