@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     OPENAI_API_KEY: SecretStr = SecretStr('')  # no longer used
     HR_EMAIL: str = 'hr@example.com'
     FRONTEND_URL: str = 'http://localhost:8080'
+    UPLOAD_DIR: str = 'uploads'  # new-hire documents (a Docker volume on the server)
     DOMAIN: str = ''
     # Supabase project (public values) - used to verify logins
     SUPABASE_URL: str = ''

@@ -22,6 +22,12 @@ _ALTERS = [
     "ALTER TABLE candidate_exams ADD COLUMN IF NOT EXISTS ai_score INTEGER",
     "ALTER TABLE candidate_exams ADD COLUMN IF NOT EXISTS ai_summary TEXT",
     "ALTER TABLE candidate_exams ADD COLUMN IF NOT EXISTS ai_status VARCHAR(20)",
+    "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS onboarding_location VARCHAR(500)",
+    "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS reporting_time VARCHAR(50)",
+    "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS contact_name VARCHAR(255)",
+    "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS contact_email VARCHAR(255)",
+    "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS contact_phone VARCHAR(50)",
+    "ALTER TABLE training_plans ADD COLUMN IF NOT EXISTS completed_modules JSON NOT NULL DEFAULT '[]'",
 ]
 
 

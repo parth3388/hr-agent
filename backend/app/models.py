@@ -1,5 +1,5 @@
 from sqlalchemy import (
-    Column, Integer, String, Text, DateTime, 
+    Column, Integer, String, Text, DateTime, Date,
     ForeignKey, JSON, Numeric, Float, func
 )
 from sqlalchemy.dialects.postgresql import ARRAY
@@ -26,6 +26,13 @@ class Job(Base):
     status = Column(String(50), nullable=False, default='open') 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     
+    # Joining details, sent to the new hire automatically (all optional)
+    onboarding_location = Column(String(500))
+    reporting_time = Column(String(50))
+    contact_name = Column(String(255))
+    contact_email = Column(String(255))
+    contact_phone = Column(String(50))
+
     candidates = relationship("Candidate", back_populates="job")
     exams = relationship("Exam", back_populates="job") # <-- THIS IS THE MISSING LINE
     rounds = relationship("JobRound", back_populates="job", order_by="JobRound.position",
@@ -187,9 +194,44 @@ class TrainingPlan(Base):
     summary = Column(Text)
     source = Column(String(20), default="ai")  # ai | fallback | demo
     status = Column(String(30), nullable=False, default="pending_approval")
+    completed_modules = Column(JSON, nullable=False, default=list, server_default="[]")  # module indexes
     approved_by = Column(String(255))
     approved_at = Column(DateTime(timezone=True))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     candidate = relationship("Candidate")
     job = relationship("Job")
+
+
+ONBOARDING_STATUSES = ("offer_sent", "offer_accepted", "offer_declined", "documents_verified", "joined", "completed")
+
+
+class Onboarding(Base):
+    """A selected candidate's way from offer to finished training."""
+    __tablename__ = "onboardings"
+    onboarding_id = Column(Integer, primary_key=True)
+    candidate_id = Column(Integer, ForeignKey("candidates.candidate_id"), nullable=False, unique=True)
+    job_id = Column(Integer, ForeignKey("jobs.job_id"), nullable=False, index=True)
+    status = Column(String(30), nullable=False, default="offer_sent")
+    joining_date = Column(Date)
+    decline_reason = Column(Text)
+    phone = Column(String(50))
+    address = Column(Text)
+    emergency_name = Column(String(255))
+    emergency_phone = Column(String(50))
+    offer_sent_at = Column(DateTime(timezone=True), server_default=func.now())
+    responded_at = Column(DateTime(timezone=True))
+    joined_at = Column(DateTime(timezone=True))
+    completed_at = Column(DateTime(timezone=True))
+
+    candidate = relationship("Candidate")
+    job = relationship("Job")
+
+
+class AutomationLog(Base):
+    """One row per automatic email that was sent; the unique key stops duplicates."""
+    __tablename__ = "automation_log"
+    log_id = Column(Integer, primary_key=True)
+    key = Column(String(255), nullable=False, unique=True)
+    sent_to = Column(String(255))
+    sent_at = Column(DateTime(timezone=True), server_default=func.now())

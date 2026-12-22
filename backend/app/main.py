@@ -10,7 +10,7 @@ import pytz
 from . import crud, models, schemas
 from .database import SessionLocal, engine, get_db, create_db_and_tables
 from . import chat
-from . import rounds, round_actions, training, auth
+from . import rounds, round_actions, training, auth, onboarding
 from .auth import CurrentUser
 
 HR_ONLY = [Depends(auth.require_hr)]
@@ -51,9 +51,34 @@ def read_root():
 # Job Endpoints
 # ==================
 
-@app.post("/jobs", response_model=schemas.Job, status_code=201, dependencies=HR_ONLY)
+def _job_with_joining(job: models.Job) -> dict:
+    out = schemas.Job.model_validate(job).model_dump()
+    out["joining_details"] = schemas.JoiningDetails.model_validate(job).model_dump()
+    return out
+
+@app.post("/jobs", response_model=schemas.JobWithJoining, status_code=201, dependencies=HR_ONLY)
 def create_new_job(job: schemas.JobCreate, db: Session = Depends(get_db)):
-    return crud.create_job(db=db, job=job)
+    return _job_with_joining(crud.create_job(db=db, job=job))
+
+def _job_or_404(db: Session, job_id: int) -> models.Job:
+    job = crud.get_job(db, job_id=job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return job
+
+@app.get("/jobs/{job_id}/joining-details", response_model=schemas.JoiningDetails, dependencies=HR_ONLY)
+def get_joining_details(job_id: int, db: Session = Depends(get_db)):
+    return _job_or_404(db, job_id)
+
+@app.put("/jobs/{job_id}/joining-details", response_model=schemas.JoiningDetails, dependencies=HR_ONLY)
+def set_joining_details(job_id: int, body: schemas.JoiningDetails, db: Session = Depends(get_db)):
+    """Replace the job's joining details (used in the selection, offer and Day 1 emails)."""
+    job = _job_or_404(db, job_id)
+    for field, value in body.model_dump().items():
+        setattr(job, field, value)
+    db.commit()
+    db.refresh(job)
+    return job
 
 @app.get("/jobs", response_model=List[schemas.Job])
 def read_all_jobs(skip: int = 0, limit: int = 100, db: Session = Depends(get_db)):
@@ -301,9 +326,65 @@ def final_decision(
     except rounds.InvalidTransition as exc:
         raise _round_error(exc)
     if result.candidate.pipeline_status == "selected":
-        # Hired: AI gap analysis builds a training plan that HR must approve.
+        # Hired: onboarding starts, and AI gap analysis builds a training plan that HR must approve.
+        onboarding.start(db, candidate_id)
         background_tasks.add_task(training.create_plan_task, candidate_id)
     return {"pipeline_status": result.candidate.pipeline_status, "email_sent": result.email_sent}
+
+# ==================
+# Onboarding Endpoints
+# ==================
+def _onboarding_or_404(db: Session, onboarding_id: int) -> models.Onboarding:
+    ob = db.get(models.Onboarding, onboarding_id)
+    if ob is None:
+        raise HTTPException(status_code=404, detail="Onboarding not found")
+    return ob
+
+def _own_onboarding(db: Session, onboarding_id: int, user: CurrentUser) -> models.Onboarding:
+    ob = _onboarding_or_404(db, onboarding_id)
+    auth.require_self_or_hr(user, ob.candidate.email)
+    return ob
+
+def _onboarding_action(fn, db: Session, *args) -> dict:
+    try:
+        return onboarding.to_out(db, fn(db, *args))
+    except onboarding.InvalidState as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except onboarding.InvalidJoiningDate as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+@app.get("/my-onboarding", response_model=List[schemas.OnboardingOut])
+def my_onboarding(db: Session = Depends(get_db), user: CurrentUser = Depends(auth.get_current_user)):
+    """The signed-in new hire's onboarding (one per job they were selected for)."""
+    return [onboarding.to_out(db, ob) for ob in onboarding.for_email(db, user.email)]
+
+@app.post("/onboardings/{onboarding_id}/accept", response_model=schemas.OnboardingOut)
+def accept_offer(onboarding_id: int, body: schemas.AcceptOfferIn, db: Session = Depends(get_db),
+                 user: CurrentUser = Depends(auth.get_current_user)):
+    ob = _own_onboarding(db, onboarding_id, user)
+    return _onboarding_action(onboarding.accept, db, ob, body.joining_date)
+
+@app.post("/onboardings/{onboarding_id}/decline", response_model=schemas.OnboardingOut)
+def decline_offer(onboarding_id: int, body: schemas.DeclineOfferIn, db: Session = Depends(get_db),
+                  user: CurrentUser = Depends(auth.get_current_user)):
+    ob = _own_onboarding(db, onboarding_id, user)
+    return _onboarding_action(onboarding.decline, db, ob, body.reason)
+
+@app.put("/onboardings/{onboarding_id}/details", response_model=schemas.OnboardingOut)
+def update_onboarding_details(onboarding_id: int, body: schemas.OnboardingDetailsIn,
+                              db: Session = Depends(get_db),
+                              user: CurrentUser = Depends(auth.get_current_user)):
+    ob = _own_onboarding(db, onboarding_id, user)
+    return _onboarding_action(onboarding.update_details, db, ob, body.model_dump(exclude_unset=True))
+
+@app.get("/onboardings", response_model=List[schemas.OnboardingOut], dependencies=HR_ONLY)
+def list_onboardings(db: Session = Depends(get_db)):
+    obs = db.query(models.Onboarding).order_by(models.Onboarding.onboarding_id.desc()).all()
+    return [onboarding.to_out(db, ob) for ob in obs]
+
+@app.get("/onboardings/{onboarding_id}", response_model=schemas.OnboardingOut, dependencies=HR_ONLY)
+def get_onboarding(onboarding_id: int, db: Session = Depends(get_db)):
+    return onboarding.to_out(db, _onboarding_or_404(db, onboarding_id))
 
 # ==================
 # Training Plan Endpoints

@@ -45,7 +45,8 @@ def create_job(db: Session, job: schemas.JobCreate):
         title=job.title,
         description_text=job.description_text,
         requirements_structured=parsed_data.dict(),
-        embedding=embedding
+        embedding=embedding,
+        **schemas.JoiningDetails.model_validate(job.model_dump()).model_dump(),
     )
     db.add(db_job)
     db.flush()  # job_id needed for the rounds
