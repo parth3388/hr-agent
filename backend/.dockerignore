@@ -1,0 +1,16 @@
+.env
+.env.*
+.git
+venv
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+tests
+node_modules
+dist
+build
+credentials.json
+token.json
+client_secret*.json
+README.md

@@ -39,6 +39,10 @@ def get_current_hr_user():
     print("--- WARNING: Bypassing auth for /hr/chat-analytics ---")
     return {"user_id": "hr_admin_user", "role": "hr_admin"}
 
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
 @app.get("/")
 def read_root():
     return {"message": "Welcome to the AI Recruitment Manager API"}
