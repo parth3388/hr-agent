@@ -40,13 +40,13 @@ jobs:
             ${{ secrets.DOCKERHUB_USERNAME }}/hr-frontend:latest
             ${{ secrets.DOCKERHUB_USERNAME }}/hr-frontend:${{ github.sha }}
 
-      - name: Copy docker-compose.yml to EC2
+      - name: Copy docker-compose.yml and Caddyfile to EC2
         uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
-          source: docker-compose.yml
+          source: docker-compose.yml,Caddyfile
           target: /home/ubuntu/app
 
       - name: Deploy on EC2
@@ -62,10 +62,12 @@ jobs:
             docker compose pull
             docker compose up -d --remove-orphans
             docker image prune -f
-            # the backend needs a while to start: retry for up to 2 minutes
-            for i in $(seq 1 24); do
-              if curl -fs http://localhost/api/health; then echo " healthy"; exit 0; fi
+            DOMAIN=$(grep -E '^DOMAIN=' .env | cut -d= -f2- | tr -d '"' | tr -d "'")
+            if [ -z "$DOMAIN" ]; then echo "DOMAIN is missing in /home/ubuntu/app/.env"; exit 1; fi
+            # backend start-up and the first Let's Encrypt certificate take a while: retry for up to 3 minutes
+            for i in $(seq 1 36); do
+              if curl -fsk --resolve "$DOMAIN:443:127.0.0.1" "https://$DOMAIN/api/health"; then echo " healthy"; exit 0; fi
               sleep 5
             done
-            echo "backend did not become healthy; check 'docker compose logs backend' on the server"
+            echo "app did not become healthy; check 'docker compose logs caddy backend' on the server"
             exit 1

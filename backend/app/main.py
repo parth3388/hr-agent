@@ -26,9 +26,10 @@ app = FastAPI(
 
 # --- ADD CORS MIDDLEWARE ---
 from fastapi.middleware.cors import CORSMiddleware
+from .config import settings as _settings, cors_origins
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"], 
+    allow_origins=cors_origins(_settings.FRONTEND_URL, _settings.DOMAIN),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
