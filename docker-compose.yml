@@ -1,0 +1,19 @@
+services:
+  backend:
+    image: ${DOCKERHUB_USERNAME}/hr-backend:${TAG:-latest}
+    env_file: .env
+    # Google OAuth files live on the server (never in the image). token.json is refreshed in place.
+    volumes:
+      - ./credentials.json:/app/credentials.json
+      - ./token.json:/app/token.json
+    expose:
+      - "8000"
+    restart: unless-stopped
+
+  frontend:
+    image: ${DOCKERHUB_USERNAME}/hr-frontend:${TAG:-latest}
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
