@@ -7,7 +7,12 @@ class Settings(BaseSettings):
     OPENAI_API_KEY: SecretStr = SecretStr('')  # no longer used
     HR_EMAIL: str = 'hr@example.com'
     FRONTEND_URL: str = 'http://localhost:8080'
-    DOMAIN: str = ''  # public HTTPS domain served by Caddy, e.g. 3-110-124-214.sslip.io
+    AUTOMATION_ENABLED: bool = False  # reminders, joining day and HR digest every 15 minutes
+    UPLOAD_DIR: str = 'uploads'  # new-hire documents (a Docker volume on the server)
+    DOMAIN: str = ''
+    # Supabase project (public values) - used to verify logins
+    SUPABASE_URL: str = ''
+    SUPABASE_PUBLISHABLE_KEY: str = ''  # public HTTPS domain served by Caddy, e.g. 3-110-124-214.sslip.io
     LANGCHAIN_TRACING_V2: str
     LANGCHAIN_ENDPOINT: str
     LANGCHAIN_API_KEY: SecretStr # Switched to Google

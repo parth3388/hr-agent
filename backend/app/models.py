@@ -1,6 +1,6 @@
 from sqlalchemy import (
-    Column, Integer, String, Text, DateTime, 
-    ForeignKey, JSON, Numeric, Float, func
+    Column, Integer, String, Text, DateTime, Date,
+    ForeignKey, JSON, Numeric, Float, UniqueConstraint, func
 )
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import relationship
@@ -26,6 +26,13 @@ class Job(Base):
     status = Column(String(50), nullable=False, default='open') 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     
+    # Joining details, sent to the new hire automatically (all optional)
+    onboarding_location = Column(String(500))
+    reporting_time = Column(String(50))
+    contact_name = Column(String(255))
+    contact_email = Column(String(255))
+    contact_phone = Column(String(50))
+
     candidates = relationship("Candidate", back_populates="job")
     exams = relationship("Exam", back_populates="job") # <-- THIS IS THE MISSING LINE
     rounds = relationship("JobRound", back_populates="job", order_by="JobRound.position",
@@ -132,6 +139,9 @@ class CandidateExam(Base):
     access_token = Column(String(255), unique=True, index=True, nullable=False)
     status = Column(String(50), default='pending')
     answers = Column(JSON)
+    ai_score = Column(Integer)
+    ai_summary = Column(Text)
+    ai_status = Column(String(20))  # pending | scored | failed (None: not scored)
     submitted_at = Column(DateTime(timezone=True))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     
@@ -148,6 +158,7 @@ class JobRound(Base):
     position = Column(Integer, nullable=False)
     round_type = Column(String(30), nullable=False)
     name = Column(String(255), nullable=False)
+    pass_percent = Column(Integer, nullable=False, default=60, server_default="60")
 
     job = relationship("Job", back_populates="rounds")
 
@@ -159,6 +170,7 @@ class CandidateRound(Base):
     candidate_id = Column(Integer, ForeignKey("candidates.candidate_id"), nullable=False, index=True)
     round_id = Column(Integer, ForeignKey("job_rounds.round_id"), nullable=False, index=True)
     status = Column(String(30), nullable=False, default="pending_approval")
+    score = Column(Integer)  # 0-100: AI exam score or HR interview score
     decision_notes = Column(Text)
     decided_at = Column(DateTime(timezone=True))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
@@ -182,9 +194,63 @@ class TrainingPlan(Base):
     summary = Column(Text)
     source = Column(String(20), default="ai")  # ai | fallback | demo
     status = Column(String(30), nullable=False, default="pending_approval")
+    completed_modules = Column(JSON, nullable=False, default=list, server_default="[]")  # module indexes
     approved_by = Column(String(255))
     approved_at = Column(DateTime(timezone=True))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     candidate = relationship("Candidate")
     job = relationship("Job")
+
+
+ONBOARDING_STATUSES = ("offer_sent", "offer_accepted", "offer_declined", "documents_verified", "joined", "completed")
+
+
+class Onboarding(Base):
+    """A selected candidate's way from offer to finished training."""
+    __tablename__ = "onboardings"
+    onboarding_id = Column(Integer, primary_key=True)
+    candidate_id = Column(Integer, ForeignKey("candidates.candidate_id"), nullable=False, unique=True)
+    job_id = Column(Integer, ForeignKey("jobs.job_id"), nullable=False, index=True)
+    status = Column(String(30), nullable=False, default="offer_sent")
+    joining_date = Column(Date)
+    decline_reason = Column(Text)
+    phone = Column(String(50))
+    address = Column(Text)
+    emergency_name = Column(String(255))
+    emergency_phone = Column(String(50))
+    offer_sent_at = Column(DateTime(timezone=True), server_default=func.now())
+    responded_at = Column(DateTime(timezone=True))
+    joined_at = Column(DateTime(timezone=True))
+    completed_at = Column(DateTime(timezone=True))
+
+    candidate = relationship("Candidate")
+    job = relationship("Job")
+
+
+DOC_TYPES = ("id_proof", "address_proof", "education_certificate", "pan_card")
+
+
+class OnboardingDocument(Base):
+    """The current file for one required document of a new hire (a re-upload replaces it)."""
+    __tablename__ = "onboarding_documents"
+    __table_args__ = (UniqueConstraint("onboarding_id", "doc_type", name="uq_onboarding_doc_type"),)
+    document_id = Column(Integer, primary_key=True)
+    onboarding_id = Column(Integer, ForeignKey("onboardings.onboarding_id"), nullable=False, index=True)
+    doc_type = Column(String(40), nullable=False)
+    filename = Column(String(255), nullable=False)
+    content_type = Column(String(100), nullable=False)
+    stored_path = Column(String(500), nullable=False)  # relative to settings.UPLOAD_DIR
+    status = Column(String(20), nullable=False, default="uploaded")  # uploaded | approved | rejected
+    reject_reason = Column(Text)
+    uploaded_at = Column(DateTime(timezone=True), server_default=func.now())
+    reviewed_at = Column(DateTime(timezone=True))
+
+
+class AutomationLog(Base):
+    """One row per automatic email that was sent; the unique key stops duplicates."""
+    __tablename__ = "automation_log"
+    log_id = Column(Integer, primary_key=True)
+    key = Column(String(255), nullable=False, unique=True)
+    sent_to = Column(String(255))
+    sent_at = Column(DateTime(timezone=True), server_default=func.now())

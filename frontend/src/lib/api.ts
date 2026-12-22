@@ -1,4 +1,6 @@
 // src/lib/api.ts
+import { supabase } from "@/integrations/supabase/client";
+
 export const API_BASE_URL: string =
   import.meta.env.VITE_API_BASE_URL ?? "/api";
 
@@ -33,6 +35,102 @@ export interface TrainingPlan {
   approved_at: string | null;
 }
 
+export interface JoiningDetails {
+  onboarding_location: string | null;
+  reporting_time: string | null;
+  contact_name: string | null;
+  contact_email: string | null;
+  contact_phone: string | null;
+}
+
+export const EMPTY_JOINING_DETAILS: JoiningDetails = {
+  onboarding_location: null,
+  reporting_time: null,
+  contact_name: null,
+  contact_email: null,
+  contact_phone: null,
+};
+
+export type DocType = "id_proof" | "address_proof" | "education_certificate" | "pan_card";
+
+export const DOC_TYPE_LABELS: Record<DocType, string> = {
+  id_proof: "ID proof",
+  address_proof: "Address proof",
+  education_certificate: "Education certificate",
+  pan_card: "PAN card",
+};
+
+export const DOC_TYPES = Object.keys(DOC_TYPE_LABELS) as DocType[];
+
+export interface OnboardingDocument {
+  document_id: number;
+  doc_type: DocType;
+  filename: string;
+  status: "uploaded" | "approved" | "rejected";
+  reject_reason: string | null;
+  uploaded_at: string | null;
+}
+
+export interface OnboardingTraining {
+  plan_id: number;
+  status: TrainingPlan["status"];
+  total: number;
+  done: number;
+  completed_modules: number[];
+  modules: (TrainingModule & { done: boolean })[];
+}
+
+export type OnboardingStatus =
+  | "offer_sent"
+  | "offer_accepted"
+  | "offer_declined"
+  | "documents_verified"
+  | "joined"
+  | "completed";
+
+export const ONBOARDING_STATUS_LABELS: Record<OnboardingStatus, string> = {
+  offer_sent: "Offer sent",
+  offer_accepted: "Offer accepted",
+  offer_declined: "Offer declined",
+  documents_verified: "Documents verified",
+  joined: "Joined",
+  completed: "Completed",
+};
+
+export interface Onboarding {
+  onboarding_id: number;
+  candidate_id: number;
+  candidate_name: string;
+  candidate_email: string;
+  job_id: number;
+  job_title: string;
+  status: OnboardingStatus;
+  joining_date: string | null;
+  decline_reason: string | null;
+  phone: string | null;
+  address: string | null;
+  emergency_name: string | null;
+  emergency_phone: string | null;
+  offer_sent_at: string | null;
+  responded_at: string | null;
+  joined_at: string | null;
+  completed_at: string | null;
+  joining_details: JoiningDetails;
+  documents: OnboardingDocument[];
+  training: OnboardingTraining | null;
+}
+
+export type OnboardingDetails = Pick<Onboarding, "phone" | "address" | "emergency_name" | "emergency_phone">;
+
+// fetch() that sends the Supabase login token, so the backend knows who is calling.
+export async function authFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  const { data } = await supabase.auth.getSession();
+  const headers = new Headers(init.headers);
+  const token = data.session?.access_token;
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  return fetch(input, { ...init, headers });
+}
+
 // Throws an Error carrying the server's `detail` message on non-2xx responses.
 async function jsonOrThrow(response: Response) {
   if (!response.ok) {
@@ -52,19 +150,19 @@ export const api = {
   // === HR Endpoints ===
 
   getPendingInterviews: async () => {
-    const response = await fetch(`${API_BASE_URL}/pending-interviews`);
+    const response = await authFetch(`${API_BASE_URL}/pending-interviews`);
     if (!response.ok) throw new Error("Failed to fetch pending interviews");
     return response.json();
   },
 
   getAllCandidates: async (jobId: string) => {
-    const response = await fetch(`${API_BASE_URL}/jobs/${jobId}/candidates`);
+    const response = await authFetch(`${API_BASE_URL}/jobs/${jobId}/candidates`);
     if (!response.ok) throw new Error("Failed to fetch candidates");
     return response.json();
   },
 
   approveInterview: async (interviewId: string) => {
-    const response = await fetch(
+    const response = await authFetch(
       `${API_BASE_URL}/pending-interviews/${interviewId}/approve`,
       { method: "POST" }
     );
@@ -73,7 +171,7 @@ export const api = {
   },
 
   getJobs: async () => {
-    const response = await fetch(`${API_BASE_URL}/jobs`);
+    const response = await authFetch(`${API_BASE_URL}/jobs`);
     if (!response.ok) throw new Error("Failed to fetch jobs");
     return response.json();
   },
@@ -81,23 +179,36 @@ export const api = {
   createJob: async (
     title: string,
     description: string,
-    rounds?: { round_type: RoundType; name?: string }[]
-  ) => {
-    const response = await fetch(`${API_BASE_URL}/jobs`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title,
-        description_text: description,
-        ...(rounds ? { rounds } : {}),
-      }),
-    });
-    if (!response.ok) throw new Error("Failed to create job");
-    return response.json();
-  },
+    rounds?: { round_type: RoundType; name?: string; pass_percent?: number }[],
+    joining?: Partial<JoiningDetails>
+  ) =>
+    jsonOrThrow(
+      await authFetch(`${API_BASE_URL}/jobs`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title,
+          description_text: description,
+          ...(rounds ? { rounds } : {}),
+          ...(joining ?? {}),
+        }),
+      })
+    ),
+
+  getJoiningDetails: async (jobId: number): Promise<JoiningDetails> =>
+    jsonOrThrow(await authFetch(`${API_BASE_URL}/jobs/${jobId}/joining-details`)),
+
+  setJoiningDetails: async (jobId: number, details: JoiningDetails): Promise<JoiningDetails> =>
+    jsonOrThrow(
+      await authFetch(`${API_BASE_URL}/jobs/${jobId}/joining-details`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(details),
+      })
+    ),
 
   getJobShortlist: async (jobId: string) => {
-    const response = await fetch(`${API_BASE_URL}/jobs/${jobId}/shortlist`);
+    const response = await authFetch(`${API_BASE_URL}/jobs/${jobId}/shortlist`);
     if (!response.ok) throw new Error("Failed to fetch shortlist");
     return response.json();
   },
@@ -108,7 +219,7 @@ export const api = {
     decision: string,
     comments: string
   ) => {
-    const response = await fetch(
+    const response = await authFetch(
       `${API_BASE_URL}/jobs/${jobId}/candidates/${candidateId}/feedback`,
       {
         method: "POST",
@@ -125,7 +236,7 @@ export const api = {
 
   // === NEW: Detailed Score (Grand Project) ===
   getDetailedAnalysis: async (candidateId: string) => {
-    const response = await fetch(
+    const response = await authFetch(
       `${API_BASE_URL}/candidates/${candidateId}/analysis`
     );
     if (!response.ok) throw new Error("Failed to fetch detailed analysis");
@@ -134,7 +245,7 @@ export const api = {
 
   // === NEW: Chat with SQL (Grand Project) ===
   getChatResponse: async (question: string, chatHistory: any[]) => {
-    const response = await fetch(`${API_BASE_URL}/hr/chat-analytics`, {
+    const response = await authFetch(`${API_BASE_URL}/hr/chat-analytics`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -148,7 +259,7 @@ export const api = {
 
   // === NEW: Get Candidate Exam Results (Grand Project) ===
   getCandidateExamResults: async (candidateId: string) => {
-    const response = await fetch(
+    const response = await authFetch(
       `${API_BASE_URL}/hr/candidate-exams/${candidateId}`
     );
     if (!response.ok) throw new Error("Failed to fetch exam results");
@@ -157,27 +268,41 @@ export const api = {
 
   // === Hiring rounds ===
 
-  getPendingRoundStarts: async () => (await jsonOrThrow(await fetch(`${API_BASE_URL}/pending-round-starts`))),
+  getPendingRoundStarts: async () => (await jsonOrThrow(await authFetch(`${API_BASE_URL}/pending-round-starts`))),
 
   startRound: async (candidateRoundId: number) =>
-    jsonOrThrow(await fetch(`${API_BASE_URL}/candidate-rounds/${candidateRoundId}/start`, { method: "POST" })),
+    jsonOrThrow(await authFetch(`${API_BASE_URL}/candidate-rounds/${candidateRoundId}/start`, { method: "POST" })),
 
-  getRoundDecisions: async () => jsonOrThrow(await fetch(`${API_BASE_URL}/round-decisions`)),
+  getRoundDecisions: async () => jsonOrThrow(await authFetch(`${API_BASE_URL}/round-decisions`)),
 
   decideRound: async (candidateRoundId: number, decision: "pass" | "fail", notes?: string) =>
     jsonOrThrow(
-      await fetch(`${API_BASE_URL}/candidate-rounds/${candidateRoundId}/decision`, {
+      await authFetch(`${API_BASE_URL}/candidate-rounds/${candidateRoundId}/decision`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ decision, notes }),
       })
     ),
 
-  getFinalApprovals: async () => jsonOrThrow(await fetch(`${API_BASE_URL}/final-approvals`)),
+  // Interview rounds: HR enters a 0-100 score; the round's pass % decides.
+  scoreRound: async (candidateRoundId: number, score: number, notes?: string) =>
+    jsonOrThrow(
+      await authFetch(`${API_BASE_URL}/candidate-rounds/${candidateRoundId}/score`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ score, notes }),
+      })
+    ),
+
+  // Exam rounds whose AI scoring failed: try again.
+  rescoreRound: async (candidateRoundId: number) =>
+    jsonOrThrow(await authFetch(`${API_BASE_URL}/candidate-rounds/${candidateRoundId}/rescore`, { method: "POST" })),
+
+  getFinalApprovals: async () => jsonOrThrow(await authFetch(`${API_BASE_URL}/final-approvals`)),
 
   finalDecision: async (candidateId: number, decision: "select" | "reject", notes?: string) =>
     jsonOrThrow(
-      await fetch(`${API_BASE_URL}/candidates/${candidateId}/final-decision`, {
+      await authFetch(`${API_BASE_URL}/candidates/${candidateId}/final-decision`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ decision, notes }),
@@ -186,14 +311,14 @@ export const api = {
 
   // === Training plans ===
 
-  getTrainingPlans: async () => jsonOrThrow(await fetch(`${API_BASE_URL}/training-plans`)),
+  getTrainingPlans: async () => jsonOrThrow(await authFetch(`${API_BASE_URL}/training-plans`)),
 
   seedTrainingDemo: async () =>
-    jsonOrThrow(await fetch(`${API_BASE_URL}/training-plans/seed-demo`, { method: "POST" })),
+    jsonOrThrow(await authFetch(`${API_BASE_URL}/training-plans/seed-demo`, { method: "POST" })),
 
   updateTrainingPlan: async (planId: number, modules: TrainingModule[]) =>
     jsonOrThrow(
-      await fetch(`${API_BASE_URL}/training-plans/${planId}`, {
+      await authFetch(`${API_BASE_URL}/training-plans/${planId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ modules }),
@@ -201,11 +326,11 @@ export const api = {
     ),
 
   switchTrainingToGeneral: async (planId: number) =>
-    jsonOrThrow(await fetch(`${API_BASE_URL}/training-plans/${planId}/switch-general`, { method: "POST" })),
+    jsonOrThrow(await authFetch(`${API_BASE_URL}/training-plans/${planId}/switch-general`, { method: "POST" })),
 
   approveTrainingPlan: async (planId: number, approvedBy?: string) =>
     jsonOrThrow(
-      await fetch(`${API_BASE_URL}/training-plans/${planId}/approve`, {
+      await authFetch(`${API_BASE_URL}/training-plans/${planId}/approve`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ approved_by: approvedBy }),
@@ -213,7 +338,83 @@ export const api = {
     ),
 
   progressTrainingPlan: async (planId: number) =>
-    jsonOrThrow(await fetch(`${API_BASE_URL}/training-plans/${planId}/progress`, { method: "POST" })),
+    jsonOrThrow(await authFetch(`${API_BASE_URL}/training-plans/${planId}/progress`, { method: "POST" })),
+
+  // === Onboarding (HR) ===
+
+  getOnboardings: async (): Promise<Onboarding[]> => jsonOrThrow(await authFetch(`${API_BASE_URL}/onboardings`)),
+
+  getOnboarding: async (onboardingId: number): Promise<Onboarding> =>
+    jsonOrThrow(await authFetch(`${API_BASE_URL}/onboardings/${onboardingId}`)),
+
+  approveDocument: async (onboardingId: number, docType: DocType): Promise<Onboarding> =>
+    jsonOrThrow(
+      await authFetch(`${API_BASE_URL}/onboardings/${onboardingId}/documents/${docType}/approve`, { method: "POST" })
+    ),
+
+  rejectDocument: async (onboardingId: number, docType: DocType, reason: string): Promise<Onboarding> =>
+    jsonOrThrow(
+      await authFetch(`${API_BASE_URL}/onboardings/${onboardingId}/documents/${docType}/reject`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason }),
+      })
+    ),
+
+  // The file comes through the API with the login token, so it is returned as a Blob.
+  downloadDocument: async (onboardingId: number, docType: DocType): Promise<Blob> => {
+    const response = await authFetch(`${API_BASE_URL}/onboardings/${onboardingId}/documents/${docType}`);
+    if (!response.ok) await jsonOrThrow(response);
+    return response.blob();
+  },
+
+  runAutomation: async (): Promise<Record<string, number>> =>
+    jsonOrThrow(await authFetch(`${API_BASE_URL}/automation/run`, { method: "POST" })),
+
+  // === Onboarding (new hire) ===
+
+  getMyOnboarding: async (): Promise<Onboarding[]> => jsonOrThrow(await authFetch(`${API_BASE_URL}/my-onboarding`)),
+
+  acceptOffer: async (onboardingId: number, joiningDate: string): Promise<Onboarding> =>
+    jsonOrThrow(
+      await authFetch(`${API_BASE_URL}/onboardings/${onboardingId}/accept`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ joining_date: joiningDate }),
+      })
+    ),
+
+  declineOffer: async (onboardingId: number, reason?: string): Promise<Onboarding> =>
+    jsonOrThrow(
+      await authFetch(`${API_BASE_URL}/onboardings/${onboardingId}/decline`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: reason || null }),
+      })
+    ),
+
+  updateOnboardingDetails: async (onboardingId: number, details: OnboardingDetails): Promise<Onboarding> =>
+    jsonOrThrow(
+      await authFetch(`${API_BASE_URL}/onboardings/${onboardingId}/details`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(details),
+      })
+    ),
+
+  uploadDocument: async (onboardingId: number, docType: DocType, file: File): Promise<Onboarding> => {
+    const form = new FormData();
+    form.append("doc_type", docType);
+    form.append("file", file);
+    return jsonOrThrow(
+      await authFetch(`${API_BASE_URL}/onboardings/${onboardingId}/documents`, { method: "POST", body: form })
+    );
+  },
+
+  toggleTrainingModule: async (onboardingId: number, index: number): Promise<Onboarding> =>
+    jsonOrThrow(
+      await authFetch(`${API_BASE_URL}/onboardings/${onboardingId}/training/${index}/toggle`, { method: "POST" })
+    ),
 
   // === Candidate & Public Endpoints ===
 
@@ -228,7 +429,7 @@ export const api = {
     formData.append("email", email);
     formData.append("resume", resume);
 
-    const response = await fetch(`${API_BASE_URL}/jobs/${jobId}/candidates`, {
+    const response = await authFetch(`${API_BASE_URL}/jobs/${jobId}/candidates`, {
       method: "POST",
       body: formData,
     });
@@ -238,7 +439,7 @@ export const api = {
 
   getCandidateStatus: async (email: string) => {
     // This endpoint still needs to be built on the backend
-    const response = await fetch(
+    const response = await authFetch(
       `${API_BASE_URL}/candidate-status?email=${encodeURIComponent(email)}`
     );
     if (!response.ok) throw new Error("Failed to fetch candidate status");
@@ -247,13 +448,13 @@ export const api = {
 
   // === NEW: Exam Platform (Grand Project) ===
   getExamQuestions: async (token: string) => {
-    const response = await fetch(`${API_BASE_URL}/exam/${token}`);
+    const response = await authFetch(`${API_BASE_URL}/exam/${token}`);
     if (!response.ok) throw new Error("Failed to fetch exam. Link may be invalid or expired.");
     return response.json();
   },
 
   submitExamAnswers: async (token: string, answers: any) => {
-    const response = await fetch(`${API_BASE_URL}/exam/${token}/submit`, {
+    const response = await authFetch(`${API_BASE_URL}/exam/${token}/submit`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ answers: answers }),
@@ -264,7 +465,7 @@ export const api = {
 
   // === NEW: Analytics Dashboard ===
   getDashboardMetrics: async () => {
-    const response = await fetch(`${API_BASE_URL}/analytics/dashboard`);
+    const response = await authFetch(`${API_BASE_URL}/analytics/dashboard`);
     if (!response.ok) throw new Error("Failed to fetch dashboard metrics");
     return response.json();
   },

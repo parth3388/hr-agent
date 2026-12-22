@@ -1,4 +1,7 @@
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
+import { api } from '@/lib/api';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -7,9 +10,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { JobsTab } from '@/components/candidate/JobsTab';
 import { ApplicationsTab } from '@/components/candidate/ApplicationsTab';
+import { NewHireTab } from '@/components/candidate/NewHireTab';
 
 const CandidateDashboard = () => {
   const { user, signOut } = useAuth();
+  const [tab, setTab] = useState<string | null>(null);
+  // Selected candidates get a New Hire tab (offer, documents, training); it opens first when present.
+  const { data: onboardings } = useQuery({ queryKey: ['myOnboarding'], queryFn: api.getMyOnboarding, enabled: !!user });
+  const hasOnboarding = !!onboardings && onboardings.length > 0;
 
   const getInitials = () => {
     if (user?.user_metadata?.full_name) {
@@ -56,12 +64,19 @@ const CandidateDashboard = () => {
       </header>
 
       <main className="container mx-auto px-6 py-8">
-        <Tabs defaultValue="jobs" className="space-y-6">
+        <Tabs value={tab ?? (hasOnboarding ? 'newhire' : 'jobs')} onValueChange={setTab} className="space-y-6">
           <TabsList>
+            {hasOnboarding && <TabsTrigger value="newhire">New Hire</TabsTrigger>}
             <TabsTrigger value="jobs">Browse Jobs</TabsTrigger>
             <TabsTrigger value="applications">My Applications</TabsTrigger>
             <TabsTrigger value="profile">Profile</TabsTrigger>
           </TabsList>
+
+          {hasOnboarding && (
+            <TabsContent value="newhire" className="space-y-4">
+              <NewHireTab onboardings={onboardings} />
+            </TabsContent>
+          )}
 
           <TabsContent value="jobs" className="space-y-4">
             <Card>

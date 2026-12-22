@@ -1,6 +1,6 @@
-from pydantic import BaseModel, EmailStr, ConfigDict, Field
+from pydantic import BaseModel, EmailStr, ConfigDict, Field, field_validator
 from typing import Optional, Any, List, Dict, Literal
-from datetime import datetime
+from datetime import datetime, date
 
 # ==================
 # Job Schemas
@@ -14,6 +14,7 @@ RoundType = Literal["exam", "technical_interview", "hr_interview"]
 class RoundIn(BaseModel):
     round_type: RoundType
     name: Optional[str] = None
+    pass_percent: int = Field(60, ge=1, le=100)
 
 class RoundOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -21,8 +22,26 @@ class RoundOut(BaseModel):
     position: int
     round_type: str
     name: str
+    pass_percent: int = 60
 
-class JobCreate(JobBase):
+class JoiningDetails(BaseModel):
+    """Where and when a new hire reports on Day 1, and whom they meet."""
+    model_config = ConfigDict(from_attributes=True)
+    onboarding_location: Optional[str] = Field(None, max_length=500)
+    reporting_time: Optional[str] = Field(None, max_length=50)
+    contact_name: Optional[str] = Field(None, max_length=255)
+    contact_email: Optional[EmailStr] = None
+    contact_phone: Optional[str] = Field(None, max_length=50)
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _blank_is_none(cls, v):
+        if isinstance(v, str):
+            v = v.strip()
+            return v or None
+        return v
+
+class JobCreate(JobBase, JoiningDetails):
     rounds: Optional[List[RoundIn]] = Field(default=None, min_length=1, max_length=6)
 
 class Job(JobBase):
@@ -32,6 +51,10 @@ class Job(JobBase):
     created_at: datetime
     requirements_structured: Optional[dict[str, Any]] = None
     rounds: List[RoundOut] = []
+
+class JobWithJoining(Job):
+    """HR view of a job: the public fields plus the joining details."""
+    joining_details: JoiningDetails
     
 # ==================
 # Candidate Schemas
@@ -267,6 +290,13 @@ class RoundWorkItem(BaseModel):
     round_name: str
     round_type: str
     status: str
+    pass_percent: int = 60
+    ai_status: Optional[str] = None
+    ai_score: Optional[int] = None
+
+class ScoreIn(BaseModel):
+    score: int = Field(ge=0, le=100)
+    notes: Optional[str] = None
 
 class FinalDecisionIn(BaseModel):
     decision: Literal["select", "reject"]
@@ -321,3 +351,65 @@ class TrainingPlanUpdate(BaseModel):
 
 class TrainingApproveIn(BaseModel):
     approved_by: Optional[str] = None
+
+
+# ==================
+# Onboarding schemas
+# ==================
+class AcceptOfferIn(BaseModel):
+    joining_date: date
+
+class DeclineOfferIn(BaseModel):
+    reason: Optional[str] = Field(None, max_length=1000)
+
+class OnboardingDetailsIn(BaseModel):
+    phone: Optional[str] = Field(None, max_length=50)
+    address: Optional[str] = Field(None, max_length=1000)
+    emergency_name: Optional[str] = Field(None, max_length=255)
+    emergency_phone: Optional[str] = Field(None, max_length=50)
+
+class RejectDocumentIn(BaseModel):
+    reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def _strip(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
+class OnboardingDocumentOut(BaseModel):
+    document_id: int
+    doc_type: str
+    filename: str
+    status: str
+    reject_reason: Optional[str] = None
+    uploaded_at: Optional[datetime] = None
+
+class TrainingSummary(BaseModel):
+    plan_id: int
+    status: str
+    total: int
+    done: int
+    completed_modules: List[int] = []
+    modules: List[Dict[str, Any]] = []
+
+class OnboardingOut(BaseModel):
+    onboarding_id: int
+    candidate_id: int
+    candidate_name: str
+    candidate_email: str
+    job_id: int
+    job_title: str
+    status: str
+    joining_date: Optional[date] = None
+    decline_reason: Optional[str] = None
+    phone: Optional[str] = None
+    address: Optional[str] = None
+    emergency_name: Optional[str] = None
+    emergency_phone: Optional[str] = None
+    offer_sent_at: Optional[datetime] = None
+    responded_at: Optional[datetime] = None
+    joined_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+    joining_details: JoiningDetails
+    documents: List[OnboardingDocumentOut] = []
+    training: Optional[TrainingSummary] = None

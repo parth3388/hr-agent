@@ -18,7 +18,7 @@ interface JobApplicationDialogProps {
 
 // --- Added ---
 // Define your backend URL
-import { API_BASE_URL as API_URL } from "@/lib/api";
+import { API_BASE_URL as API_URL, authFetch } from "@/lib/api";
 
 export const JobApplicationDialog = ({ job, open, onOpenChange }: JobApplicationDialogProps) => {
   const { user } = useAuth();
@@ -49,7 +49,7 @@ export const JobApplicationDialog = ({ job, open, onOpenChange }: JobApplication
       formData.append("resume", resume); // 'resume' is the File object
 
       // 2. Call your FastAPI backend
-      const response = await fetch(`${API_URL}/jobs/${job.id}/candidates`, {
+      const response = await authFetch(`${API_URL}/jobs/${job.id}/candidates`, {
         method: 'POST',
         body: formData,
         // No 'Content-Type' header needed; browser sets it for FormData

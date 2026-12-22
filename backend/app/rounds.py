@@ -114,11 +114,14 @@ def decide_round(
     candidate_round_id: int,
     decision: Literal["pass", "fail"],
     notes: Optional[str],
+    score: Optional[int] = None,
 ) -> DecisionResult:
     cr = _lock_round(db, candidate_round_id)
     if cr.status != _decidable_status(cr.job_round.round_type):
         db.rollback()
         raise InvalidTransition(f"Round is '{cr.status}', it cannot be decided now")
+    if score is not None:
+        cr.score = score
     candidate = (
         db.query(models.Candidate)
         .filter(models.Candidate.candidate_id == cr.candidate_id)
@@ -189,3 +192,73 @@ def final_decision(
     send = round_actions.send_selection_email if decision == "select" else round_actions.send_rejection_email
     email_sent = _safe_email(send, candidate, job)
     return FinalResult(candidate, email_sent)
+
+
+# ---- pass criteria: decisions from a score ---------------------------------------
+
+def passes(score: int, pass_percent: int) -> bool:
+    return score >= pass_percent
+
+
+def score_interview(db: Session, candidate_round_id: int, score: int, notes: Optional[str]) -> DecisionResult:
+    """HR enters an interview score; the round's pass % decides."""
+    cr = _lock_round(db, candidate_round_id)
+    if cr.job_round.round_type == "exam":
+        db.rollback()
+        raise InvalidTransition("Exam rounds are scored automatically")
+    decision = "pass" if passes(score, cr.job_round.pass_percent) else "fail"
+    return decide_round(db, candidate_round_id, decision, notes, score=score)
+
+
+def _propose_if_interview(result: DecisionResult) -> None:
+    nxt = result.next_round
+    if nxt is not None and nxt.job_round.round_type != "exam":
+        round_actions.propose_interview(nxt.candidate_round_id)
+
+
+def auto_score_exam(candidate_round_id: int) -> None:
+    """Background task: AI-score the submitted exam, then pass/fail by the round's pass %."""
+    from . import crud, scoring
+    from .database import SessionLocal
+
+    db = SessionLocal()
+    try:
+        cr = db.get(models.CandidateRound, candidate_round_id)
+        exam = crud.latest_exam_for_round(db, candidate_round_id)
+        if cr is None or exam is None or cr.status != "awaiting_decision":
+            return
+        try:
+            score, summary = scoring.score_exam(exam.exam.questions if exam.exam else [], exam.answers or {})
+        except scoring.ScoringFailed as exc:
+            print(f"AI scoring failed for round {candidate_round_id}: {exc}")
+            exam.ai_status = "failed"
+            db.commit()
+            return
+        exam.ai_score, exam.ai_summary, exam.ai_status = score, summary, "scored"
+        db.commit()
+        pass_percent = cr.job_round.pass_percent
+        decision = "pass" if passes(score, pass_percent) else "fail"
+        try:
+            result = decide_round(db, candidate_round_id, decision,
+                                  f"AI score {score}% (pass mark {pass_percent}%). {summary}".strip(), score=score)
+        except InvalidTransition:
+            return  # decided meanwhile
+        _propose_if_interview(result)
+    except Exception as exc:  # background task: never crash the worker
+        print(f"auto_score_exam failed for round {candidate_round_id}: {exc}")
+    finally:
+        db.close()
+
+
+def prepare_rescore(db: Session, candidate_round_id: int) -> None:
+    """Allow a new AI scoring attempt for an exam round whose scoring failed."""
+    from . import crud
+
+    cr = _lock_round(db, candidate_round_id)
+    exam = crud.latest_exam_for_round(db, candidate_round_id)
+    if cr.job_round.round_type != "exam" or cr.status != "awaiting_decision" or exam is None \
+            or exam.ai_status == "scored":
+        db.rollback()
+        raise InvalidTransition("Only an exam round waiting for a decision can be scored again")
+    exam.ai_status = "pending"
+    db.commit()

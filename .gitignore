@@ -25,3 +25,9 @@ Thumbs.db
 
 # Executor scratch
 .superpowers/
+
+# Logs
+*.log
+
+# New-hire documents uploaded during local runs
+backend/uploads/

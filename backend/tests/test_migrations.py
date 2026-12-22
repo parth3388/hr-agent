@@ -10,6 +10,7 @@ def _add_bare_job(db, title="Old job"):
     db.add(job)
     db.commit()
     db.refresh(job)
+    db.commit()  # end the read transaction, or ALTER TABLE jobs waits for its lock
     return job
 
 

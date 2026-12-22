@@ -71,10 +71,14 @@ def send_rejection_email(candidate, job) -> bool:
 
 
 def send_selection_email(candidate, job) -> bool:
+    from . import onboarding
+
     body = (
         f"Hi {candidate.name},\n\n"
-        f"Congratulations! You have been selected for the {job.title} position. "
-        f"Our team will contact you shortly with the next steps.\n\nThe Hiring Team"
+        f"Congratulations! You have been selected for the {job.title} position.\n\n"
+        f"Please log in to the portal at {onboarding.portal_link()} and open the New Hire tab "
+        f"to accept your offer, choose your joining date and complete onboarding.\n\n"
+        f"Joining details:\n{onboarding.joining_details_text(job)}\n\nThe Hiring Team"
     )
     return send_email(candidate.email, f"Congratulations! You have been selected: {job.title}", body)
 

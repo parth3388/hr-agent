@@ -14,18 +14,24 @@ There are two dashboards plus a public exam page. Login and roles come from Supa
 
 ### HR dashboard (`/hr`, role `hr_admin`)
 - **Overview**: pipeline at a glance
-- **Job Management**: create jobs and choose their hiring rounds (1-6: exam, technical interview, HR interview; Final Approval is always last)
+- **Job Management**: create jobs and choose their hiring rounds (1-6: exam, technical interview, HR interview; Final Approval is always last), each with a pass mark (%), plus the joining details sent to new hires (training location, reporting time, whom to meet; editable later per job)
 - **Job Shortlists**: candidates per job with fit score, detailed AI analysis, HR feedback, and exam results
 - **Pending Approvals**: interview slots proposed by the AI agent (approve books Google Calendar + Meet and emails the candidate) and exam rounds ready to start
-- **Round Decisions**: Pass / Fail for candidates whose round is done (exam answers viewable)
+- **Round Decisions**: enter interview scores (0-100); exams are scored by AI. A score at or above the pass mark passes automatically. If AI scoring fails: Retry scoring, or Pass / Fail by hand
+- **Onboarding**: every new hire with status, joining date, documents (view, approve, reject with reason) and training progress; **Run automation now**
 - **Final Approvals**: Select or Reject candidates who cleared every round
 - **Training**: hired candidates get an AI gap-analysis training plan (personalised or general onboarding). Edit, switch to general, then Approve & Assign; weekly timeline view
 - **Analytics**: pipeline funnel, score distribution, per-job metrics, and a chat box to ask the database questions in plain English
 - Manual resume upload on behalf of a candidate
 
+### Sign-up and roles
+- Anyone can sign up as a **candidate** or **HR administrator**. They get a verification code by email (Supabase custom SMTP) and enter it on `/verify-email`.
+- Every API call sends the Supabase login token; the backend checks it and the role.
+
 ### Candidate portal (`/candidate`, role `candidate`)
 - **Jobs**: browse open roles and apply with a PDF resume
 - **Applications**: own applications with a round tracker (Round X of N, Selected / Not selected) and the Google Meet link
+- **New Hire** (after selection): accept the offer with a joining date or decline, see where and when to report and whom to meet, add personal details, upload the four documents, tick training modules
 
 ### Exam page (`/exam/:token`)
 - Public page opened from the link in the candidate's email. Token based, one submission.
@@ -92,11 +98,12 @@ Set `FRONTEND_URL=http://localhost:8080` in the backend `.env` so exam links in 
 2. Log in as a candidate, apply to it with a PDF resume. Use the same email as the candidate account so it shows under **Applications**.
 3. If the fit score is 0.7 or higher, the AI agent proposes an interview. Log in as HR and open **Pending Approvals**.
 4. Approve. The candidate receives a Calendar invite, Meet link and exam link by email.
-5. The candidate opens the exam link and submits; HR sees the result in the shortlist view.
+5. The candidate opens the exam link and submits; the AI scores it and the round's pass mark decides. Interview rounds: HR enters a score in **Round Decisions**.
+6. In **Final Approvals** HR clicks Select. The candidate gets an email with the joining details and opens **New Hire** to accept, upload documents and tick training; HR reviews documents in **Onboarding**.
 
 ## API used
 
-The app calls the FastAPI backend at `VITE_API_BASE_URL`: `/jobs`, `/jobs/{id}/candidates`, `/jobs/{id}/shortlist`, `/candidates/{id}/analysis`, `/pending-interviews`, `/pending-interviews/{id}/approve`, `/my-applications/{email}`, `/exam/{token}`, `/hr/candidate-exams/{id}`, `/analytics/dashboard`, `/hr/chat-analytics`. See the backend README for details.
+The app calls the FastAPI backend at `VITE_API_BASE_URL`: `/jobs`, `/jobs/{id}/candidates`, `/jobs/{id}/shortlist`, `/candidates/{id}/analysis`, `/pending-interviews`, `/pending-interviews/{id}/approve`, `/my-applications/{email}`, `/exam/{token}`, `/hr/candidate-exams/{id}`, `/analytics/dashboard`, `/hr/chat-analytics`, the round endpoints (`/round-decisions`, `/candidate-rounds/{id}/score`, `/rescore`), `/onboardings`, `/my-onboarding` and `/automation/run`. See the backend README for details.
 
 ## Scripts
 
@@ -113,7 +120,6 @@ It is a static Vite build: Vercel, Netlify, or any static host. Set the same `VI
 
 ## Known limitations
 
-- The backend does not yet verify the Supabase session, so its HR endpoints are open. Add token verification before exposing it publicly.
 - The edge functions in `supabase/functions/` (`get-jobs`, `apply-job`) are not used by the app; jobs and applications go directly to the FastAPI backend.
 
 ## License

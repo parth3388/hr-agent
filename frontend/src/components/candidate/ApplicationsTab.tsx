@@ -5,7 +5,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { Calendar, ExternalLink, Link as LinkIcon, Briefcase } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-import { API_BASE_URL as API_URL } from "@/lib/api";
+import { API_BASE_URL as API_URL, authFetch } from "@/lib/api";
 import { RoundTracker, TrackerStep } from "./RoundTracker";
 
 // --- 1. Define the data structure from our new endpoint ---
@@ -37,7 +37,7 @@ interface Application {
 
 // --- 2. API fetch function ---
 const fetchMyApplications = async (email: string): Promise<Application[]> => {
-  const response = await fetch(`${API_URL}/my-applications/${email}`);
+  const response = await authFetch(`${API_URL}/my-applications/${email}`);
   if (!response.ok) {
     throw new Error("Failed to fetch applications");
   }

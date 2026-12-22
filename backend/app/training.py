@@ -218,6 +218,26 @@ def advance(db: Session, plan: models.TrainingPlan) -> models.TrainingPlan:
     return plan
 
 
+class ModuleNotFound(LookupError):
+    """No module at that index (API: 404)."""
+
+
+def toggle_module(db: Session, plan: models.TrainingPlan, index: int) -> models.TrainingPlan:
+    """Tick or untick one module. The first tick starts training; the last one completes it."""
+    if plan.status not in ("approved", "in_progress"):
+        raise InvalidPlanState("Training can be ticked only after HR approves the plan")
+    total = len(plan.modules or [])
+    if not 0 <= index < total:
+        raise ModuleNotFound("No such training module")
+    done = set(plan.completed_modules or [])
+    done.symmetric_difference_update({index})
+    plan.completed_modules = sorted(done)  # a new list, so SQLAlchemy sees the change
+    plan.status = "completed" if len(done) == total else "in_progress"
+    db.commit()
+    db.refresh(plan)
+    return plan
+
+
 # ---- demo data --------------------------------------------------------------
 
 _DEMO = [

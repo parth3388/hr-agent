@@ -35,25 +35,26 @@ const Signup = () => {
         password,
         options: {
           emailRedirectTo: `${window.location.origin}/`,
-          data: {
-            full_name: fullName,
-            role: role,
-          },
+          data: { full_name: fullName, role },
         },
       });
 
       if (error) throw error;
 
-      toast.success('Account created successfully! Redirecting...');
-      
-      // Navigate based on role
-      setTimeout(() => {
-        if (role === 'hr_admin') {
-          navigate('/hr');
-        } else {
-          navigate('/candidate');
-        }
-      }, 1000);
+      // Supabase returns a user with no identities when the email is already registered
+      if (data.user && data.user.identities?.length === 0) {
+        toast.error('This email is already registered. Please sign in.');
+        return;
+      }
+
+      if (data.session) {
+        toast.success('Account created!');
+        navigate('/');
+        return;
+      }
+
+      toast.success('We sent a verification code to your email.');
+      navigate(`/verify-email?email=${encodeURIComponent(email)}`);
     } catch (error: any) {
       if (error.message.includes('already registered')) {
         toast.error('This email is already registered. Please sign in.');

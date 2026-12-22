@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import { api, EMPTY_JOINING_DETAILS, JoiningDetails } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -11,11 +11,13 @@ import { Loader2, Plus, Briefcase, Users, TrendingUp, AlertCircle, RefreshCw } f
 import { Badge } from "@/components/ui/badge";
 import { ManualUploadDialog } from "./ManualUploadDialog";
 import { RoundsBuilder, DEFAULT_ROUND_DRAFTS, RoundDraft } from "./RoundsBuilder";
+import { JoiningDetailsDialog, JoiningDetailsFields } from "./JoiningDetailsFields";
 
 export const JobManagementTab = () => {
   const [jobTitle, setJobTitle] = useState("");
   const [jobDescription, setJobDescription] = useState("");
   const [rounds, setRounds] = useState<RoundDraft[]>(DEFAULT_ROUND_DRAFTS);
+  const [joining, setJoining] = useState<JoiningDetails>(EMPTY_JOINING_DETAILS);
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -26,7 +28,7 @@ export const JobManagementTab = () => {
   });
 
   const createJobMutation = useMutation({
-    mutationFn: () => api.createJob(jobTitle, jobDescription, rounds),
+    mutationFn: () => api.createJob(jobTitle, jobDescription, rounds, joining),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
       toast({
@@ -36,11 +38,12 @@ export const JobManagementTab = () => {
       setJobTitle("");
       setJobDescription("");
       setRounds(DEFAULT_ROUND_DRAFTS);
+      setJoining(EMPTY_JOINING_DETAILS);
     },
-    onError: () => {
+    onError: (e: Error) => {
       toast({
-        title: "Error",
-        description: "Failed to create job",
+        title: "Failed to create job",
+        description: e.message,
         variant: "destructive",
       });
     },
@@ -172,6 +175,7 @@ export const JobManagementTab = () => {
                 />
               </div>
               <RoundsBuilder value={rounds} onChange={setRounds} />
+              <JoiningDetailsFields value={joining} onChange={setJoining} />
               <Button
                 type="submit"
                 className="w-full bg-gradient-to-r from-[hsl(var(--gradient-primary-start))] to-[hsl(var(--gradient-primary-end))] hover:opacity-90 transition-opacity text-white shadow-md hover:shadow-lg"
@@ -220,9 +224,12 @@ export const JobManagementTab = () => {
                         <div className="flex flex-wrap gap-1 mt-2">
                           {(job.rounds || []).map((r: any) => (
                             <Badge key={r.round_id ?? r.position} variant="secondary" className="text-[10px]">
-                              {r.position}. {r.name}
+                              {r.position}. {r.name} ({r.pass_percent ?? 60}%)
                             </Badge>
                           ))}
+                        </div>
+                        <div className="mt-1 -ml-2">
+                          <JoiningDetailsDialog jobId={job.job_id} jobTitle={job.title} />
                         </div>
                       </div>
                       <Badge 

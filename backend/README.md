@@ -17,21 +17,51 @@ Candidate uploads PDF resume
  [Stage 1: fast score]  Gemini parses skills + embeds the resume
         |               cosine similarity vs the job embedding = fit_score (0..1)
         v
- fit_score >= 0.7 ?  --- no --> status screened_out, visible to HR, nothing else happens
+ fit_score >= 0.7 ?  --- no --> status screened_out, visible to HR, "not selected" email sent once
         | yes
         +--> [Stage 2: deep analysis, background]  detailed 0-100 score
         v
  Round 1 .. Round N  (1 to 6 rounds, chosen by HR per job when the job is created)
-   types: exam | technical_interview | hr_interview
-   - exam round: HR clicks Start -> exam link emailed -> candidate submits -> HR clicks Pass / Fail
+   types: exam | technical_interview | hr_interview, each with a pass mark (1-100 %, default 60)
+   - exam round: HR clicks Start -> exam link emailed -> candidate submits -> Gemini scores the
+     answers 0-100 -> score >= pass mark passes automatically, below fails automatically
+     (if AI scoring fails: Retry scoring, or HR's Pass / Fail buttons)
    - interview round: agent proposes a free Calendar slot -> HR approves it (books Calendar + Meet,
-     emails candidate) -> HR clicks Pass / Fail after the interview
+     emails candidate) -> after the interview HR enters a score 0-100 -> the pass mark decides
    - Pass starts the next round; Fail rejects the candidate and sends a rejection email
         v
- Final Approval (always last)  -> HR clicks Select (offer email) or Reject (rejection email)
+ Final Approval (always last)  -> HR clicks Select (offer email + onboarding) or Reject (rejection email)
+        v
+ Onboarding: new hire accepts the offer with a joining date, adds details, uploads 4 documents
+   -> HR approves / rejects documents -> joining day (invite + welcome email) -> training ticks -> completed
 ```
 
-Human in the loop: nothing moves to the next stage and no email reaches a candidate without an explicit HR click. Candidates created before this feature keep the old single-interview flow (status `legacy`).
+Human in the loop: HR still clicks exam Start, interview slot approval, Select / Reject and training plan approval. Pass / Fail comes from the pass mark. Everything else (emails, reminders, Day 1 invite, daily summary) is automatic. Candidates created before rounds existed keep the old single-interview flow (status `legacy`).
+
+### Onboarding
+
+On **Select** an onboarding record starts (`offer_sent`) and the selection email links to the candidate portal's **New Hire** tab, with the job's joining details (training location, reporting time, whom to meet) that HR entered on the job.
+
+- The new hire accepts with a joining date (tomorrow to 90 days ahead) or declines; HR is emailed either way, and the new hire gets a confirmation with the joining details.
+- Personal details: phone, address, emergency contact.
+- Documents: ID proof, address proof, education certificate, PAN card (PDF/JPG/PNG, max 5 MB, checked by content). HR approves or rejects with a reason (the new hire is emailed); all four approved gives `documents_verified`.
+- Training: once HR approves the plan, the new hire ticks modules; the last tick completes the plan and the onboarding, and HR is emailed.
+
+Onboarding status: `offer_sent`, `offer_accepted`, `offer_declined`, `documents_verified`, `joined`, `completed`.
+
+### Automation
+
+With `AUTOMATION_ENABLED=true` a scheduler inside the API runs every 15 minutes (IST):
+
+| What | When |
+|---|---|
+| Exam reminder | exam link unused after 48 h (links up to 7 days old), once |
+| Offer reminder | no answer, every 48 h, at most 3 |
+| Documents reminder | after acceptance, documents missing or rejected, every 48 h, at most 3 |
+| Joining day | from 08:00 IST on the joining date: Calendar invite at the job's reporting time (10:00 if not set) for the new hire and HR, welcome email, training starts, status `joined` |
+| HR daily summary | 09:00 IST, only when something needs HR |
+
+Every automatic email is recorded in `automation_log` with a unique key after it is sent, so a second run or a restart never sends it twice and a failed send is retried. HR can also run everything at once with `POST /automation/run` (the **Run automation now** button).
 
 Candidate `pipeline_status`: `screened_out`, `in_round`, `final_approval`, `selected`, `rejected`, `legacy`. Round status: `pending_approval`, `scheduled`, `awaiting_decision`, `passed`, `failed`.
 
@@ -42,6 +72,9 @@ Candidate `pipeline_status`: `screened_out`, `in_round`, `final_approval`, `sele
 - LangGraph agent with calendar search, pending interview creation and HR notification
 - HR approval gate, then automatic Calendar + Meet + Gmail
 - Auto-generated technical exam per job, one-time candidate links
+- Pass mark per round: AI-scored exams and HR-scored interviews pass or fail automatically
+- New-hire onboarding: offer answer, joining date, details, document upload and review, training ticks
+- Automation: reminders, joining-day invite and welcome email, HR daily summary, screened-out email
 - Candidate portal API: `/my-applications/{email}`
 - HR analytics dashboard and natural language chat over the database
 - HR feedback stored next to the agent's score
@@ -54,7 +87,8 @@ Candidate `pipeline_status`: `screened_out`, `in_round`, `final_approval`, `sele
 | AI | Google Gemini (chat + embeddings) via LangChain, LangGraph |
 | Database | PostgreSQL, SQLAlchemy (embeddings stored as `FLOAT[]`, similarity computed with NumPy, so **no pgvector extension is needed**) |
 | Google | Calendar API, Gmail API (OAuth Desktop client) |
-| Auth | Supabase (handled in the frontend; the API itself is currently open, see Known limitations) |
+| Auth | Supabase login; the API verifies the access token and the role on every request |
+| Scheduling | APScheduler inside the API process (automation every 15 minutes) |
 
 ## Quick start
 
@@ -96,6 +130,9 @@ LANGCHAIN_API_KEY=dummy
 | `HR_EMAIL` | Receives the "interview pending approval" email and is invited to every interview |
 | `FRONTEND_URL` | Base URL used to build the exam link in candidate emails |
 | `LANGCHAIN_*` | LangSmith tracing, optional. Leave as above to keep it off |
+| `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | Public Supabase values (same as the frontend), used to verify logins |
+| `AUTOMATION_ENABLED` | `true` runs reminders, joining-day actions and the HR summary every 15 minutes. Default `false` (keep it off locally) |
+| `UPLOAD_DIR` | Folder for new-hire documents. Default `uploads`; the server uses a Docker volume at `/app/uploads` |
 
 ### 3. Google Calendar and Gmail (one-time OAuth)
 
@@ -123,9 +160,12 @@ Open http://127.0.0.1:8000/docs for the interactive API docs. Run the command fr
 
 ## API overview
 
+**Login required.** Every endpoint except `/health`, `GET /jobs`, `GET /jobs/{id}` and the emailed exam links (`/exam/{token}`) needs the Supabase access token: `Authorization: Bearer <token>`. HR endpoints need the `hr_admin` role (401 without a login, 403 for candidates). Candidates can only apply with, and read applications for, their own email. The backend verifies the token with the project's public signing key and needs `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in `.env`.
+
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/jobs` | Create a job with optional `rounds` (1-6 of `exam`/`technical_interview`/`hr_interview`; default 3 rounds) |
+| POST | `/jobs` | Create a job with optional `rounds` (1-6 of `exam`/`technical_interview`/`hr_interview`, each with `pass_percent` 1-100, default 60; default 3 rounds) and optional joining details (`onboarding_location`, `reporting_time`, `contact_name`, `contact_email`, `contact_phone`) |
+| GET/PUT | `/jobs/{id}/joining-details` | HR reads / replaces a job's joining details (they are not in the public job list) |
 | GET | `/jobs`, `/jobs/{id}` | List / get jobs |
 | POST | `/jobs/{id}/candidates` | Upload a PDF resume (multipart: `name`, `email`, `resume`) |
 | GET | `/jobs/{id}/candidates` | All candidates for a job |
@@ -133,8 +173,10 @@ Open http://127.0.0.1:8000/docs for the interactive API docs. Run the command fr
 | GET | `/candidates/{id}/analysis` | Detailed (stage 2) analysis |
 | GET | `/pending-round-starts` | Exam rounds waiting for HR to start |
 | POST | `/candidate-rounds/{id}/start` | Start an exam round (emails the exam invite) |
-| GET | `/round-decisions` | Rounds waiting for Pass / Fail |
-| POST | `/candidate-rounds/{id}/decision` | Body `{decision: pass\|fail, notes}`; 409 if not decidable |
+| GET | `/round-decisions` | Interview rounds waiting for a score and exam rounds being scored or whose AI scoring failed (`pass_percent`, `ai_status`, `ai_score`) |
+| POST | `/candidate-rounds/{id}/score` | Interview rounds: body `{score: 0-100, notes}`; pass if score >= pass mark; 409 for exam rounds or if already decided |
+| POST | `/candidate-rounds/{id}/rescore` | Exam rounds whose AI scoring failed: score again |
+| POST | `/candidate-rounds/{id}/decision` | Fallback Pass / Fail: body `{decision: pass\|fail, notes}`; 409 if not decidable |
 | GET | `/candidates/{id}/rounds` | A candidate's rounds and outcomes |
 | GET | `/final-approvals` | Candidates who cleared every round |
 | POST | `/candidates/{id}/final-decision` | Body `{decision: select\|reject, notes}` |
@@ -144,6 +186,17 @@ Open http://127.0.0.1:8000/docs for the interactive API docs. Run the command fr
 | POST | `/training-plans/{id}/switch-general` | Drop gap modules, keep general onboarding |
 | POST | `/training-plans/{id}/progress` | approved -> in progress -> completed |
 | POST | `/training-plans/seed-demo` | Two demo hired candidates (personalised + general) |
+| GET | `/onboardings`, `/onboardings/{id}` | HR: every new hire with status, joining date, details, documents and training progress |
+| GET | `/my-onboarding` | New hire: own onboarding(s), matched by login email |
+| POST | `/onboardings/{id}/accept` | Body `{joining_date}` (tomorrow to 90 days ahead, IST); emails HR and the new hire |
+| POST | `/onboardings/{id}/decline` | Body `{reason}` (optional); emails HR |
+| PUT | `/onboardings/{id}/details` | Phone, address, emergency contact |
+| POST | `/onboardings/{id}/documents` | Multipart `doc_type` + `file` (PDF/JPG/PNG, max 5 MB); after acceptance; a re-upload replaces it |
+| GET | `/onboardings/{id}/documents/{doc_type}` | The file (owner or HR) |
+| POST | `/onboardings/{id}/documents/{doc_type}/approve` | HR; all four approved gives `documents_verified` |
+| POST | `/onboardings/{id}/documents/{doc_type}/reject` | HR, body `{reason}`; emails the new hire |
+| POST | `/onboardings/{id}/training/{index}/toggle` | New hire ticks / unticks a module of the approved plan |
+| POST | `/automation/run` | HR: run reminders, joining-day actions and the summary now |
 | GET | `/pending-interviews` | Interview slots waiting for HR (with `round_name`) |
 | POST | `/pending-interviews/{id}/approve` | Approve: books Calendar + Meet, creates exam, emails candidate |
 | POST | `/jobs/{job_id}/candidates/{candidate_id}/feedback` | HR decision and comments |
@@ -173,7 +226,14 @@ curl -X POST http://127.0.0.1:8000/pending-interviews/1/approve
 ```
 app/
   main.py            FastAPI routes
+  auth.py            Supabase login check and roles
   crud.py            database operations, scoring pipeline
+  rounds.py          hiring rounds state machine, pass marks
+  round_actions.py   round side effects: exam invites, interview proposals, emails
+  scoring.py         AI exam scoring (0-100)
+  training.py        AI training plans
+  onboarding.py      new-hire onboarding and documents
+  automation.py      exactly-once emails, reminders, joining day, HR summary, scheduler
   models.py          SQLAlchemy models
   schemas.py         Pydantic schemas
   agent.py           LangGraph agent + approval workflow
@@ -197,8 +257,7 @@ If you see a `404 ... no longer available` error, update those names. If you cha
 
 ## Known limitations
 
-- The HR endpoints (`/hr/*`, `/analytics/dashboard`) use a placeholder `get_current_hr_user`, so the API itself does not verify the Supabase session yet. Do not expose it publicly as is.
-- CORS is open (`*`) for development.
+- The automation scheduler runs inside the API process, so run one API worker (as the Docker setup does); the `automation_log` keys still prevent duplicate emails.
 - The chat endpoint turns questions into SQL on the live database; use a read-only DB user in production.
 - Gemini free tier has rate limits; bursts of uploads may return 429/503.
 - `crud.py` and `schemas.py` contain some duplicated definitions that should be cleaned up.

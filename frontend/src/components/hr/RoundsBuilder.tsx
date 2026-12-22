@@ -3,13 +3,17 @@ import { Input } from "@/components/ui/input";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { ROUND_TYPE_LABELS, RoundType } from "@/lib/api";
 
-export type RoundDraft = { round_type: RoundType; name: string };
+export type RoundDraft = { round_type: RoundType; name: string; pass_percent: number };
+
+export const DEFAULT_PASS_PERCENT = 60;
 
 export const DEFAULT_ROUND_DRAFTS: RoundDraft[] = [
-  { round_type: "exam", name: "Online Exam" },
-  { round_type: "technical_interview", name: "Technical Interview" },
-  { round_type: "hr_interview", name: "HR Interview" },
+  { round_type: "exam", name: "Online Exam", pass_percent: DEFAULT_PASS_PERCENT },
+  { round_type: "technical_interview", name: "Technical Interview", pass_percent: DEFAULT_PASS_PERCENT },
+  { round_type: "hr_interview", name: "HR Interview", pass_percent: DEFAULT_PASS_PERCENT },
 ];
+
+const clampPercent = (v: number) => Math.min(100, Math.max(1, Math.round(v)));
 
 const MAX_ROUNDS = 6;
 
@@ -55,6 +59,18 @@ export const RoundsBuilder = ({ value, onChange }: Props) => {
             onChange={(e) => update(i, { name: e.target.value })}
             className="flex-1"
           />
+          <div className="flex items-center gap-1" title="Pass mark: the score needed to pass this round">
+            <Input
+              aria-label={`Round ${i + 1} pass percentage`}
+              type="number"
+              min={1}
+              max={100}
+              value={r.pass_percent}
+              onChange={(e) => update(i, { pass_percent: e.target.value === "" ? DEFAULT_PASS_PERCENT : clampPercent(Number(e.target.value)) })}
+              className="w-20"
+            />
+            <span className="text-sm text-muted-foreground">%</span>
+          </div>
           <Button type="button" variant="ghost" size="icon" aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)}>
             <ArrowUp className="h-4 w-4" />
           </Button>
@@ -71,11 +87,14 @@ export const RoundsBuilder = ({ value, onChange }: Props) => {
         variant="outline"
         size="sm"
         disabled={value.length >= MAX_ROUNDS}
-        onClick={() => onChange([...value, { round_type: "technical_interview", name: "" }])}
+        onClick={() => onChange([...value, { round_type: "technical_interview", name: "", pass_percent: DEFAULT_PASS_PERCENT }])}
       >
         <Plus className="h-4 w-4 mr-2" /> Add round {value.length >= MAX_ROUNDS && "(max 6)"}
       </Button>
       <p className="text-xs text-muted-foreground">{preview.join(" → ")}</p>
+      <p className="text-xs text-muted-foreground">
+        Pass mark (%): exams are scored by AI and interviews by you (0-100); a score at or above the pass mark passes the round automatically.
+      </p>
     </div>
   );
 };

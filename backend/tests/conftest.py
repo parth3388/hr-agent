@@ -81,6 +81,29 @@ def _stub_training_llm(monkeypatch):
     )
 
 
+@pytest.fixture(autouse=True)
+def _stub_scoring_llm(monkeypatch):
+    """AI exam scoring is 'unavailable' unless a test sets a score with `ai_score`."""
+    from app import scoring
+
+    def unavailable(system, user):
+        raise RuntimeError("scoring disabled in tests")
+
+    monkeypatch.setattr(scoring, "call_llm", unavailable)
+
+
+@pytest.fixture
+def ai_score(monkeypatch):
+    """ai_score(75) makes the AI grade every exam 75/100."""
+    from app import scoring
+
+    def _set(score):
+        monkeypatch.setattr(scoring, "call_llm",
+                            lambda system, user: json.dumps({"score": score, "summary": f"scored {score}"}))
+
+    return _set
+
+
 @pytest.fixture
 def sent():
     """Every email attempted, as (to, subject, body)."""
@@ -105,12 +128,37 @@ def _stub_email(monkeypatch, sent, email_ok):
         pass
 
 
+HR_USER = {"id": "test-hr", "email": "hr@example.com", "role": "hr_admin"}
+
+
 @pytest.fixture
 def client():
+    """Test client signed in as HR by default; use `as_user` to change who is calling."""
+    from app import auth
     from app.main import app
 
+    app.dependency_overrides[auth.get_current_user] = lambda: auth.CurrentUser(**HR_USER)
     with TestClient(app) as c:
         yield c
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def as_user(client):
+    """as_user(None) -> anonymous (real token check); as_user("candidate", "me@x.com") -> that user."""
+    from app import auth
+    from app.main import app
+
+    def _switch(role, email="cand@example.com"):
+        if role is None:
+            app.dependency_overrides.pop(auth.get_current_user, None)
+        else:
+            app.dependency_overrides[auth.get_current_user] = lambda: auth.CurrentUser(
+                id="test-" + role, email=email, role=role
+            )
+        return client
+
+    return _switch
 
 
 @pytest.fixture

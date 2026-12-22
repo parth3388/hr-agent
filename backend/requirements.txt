@@ -16,3 +16,5 @@ google-auth-oauthlib
 langgraph
 pytz
 langchain-community
+pyjwt[crypto]
+apscheduler  # automation: reminders, joining day, HR digest
